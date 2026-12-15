@@ -44,7 +44,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic, strong) NSPopUpButton *frameRatePopup;
 @property(nonatomic, strong) NSTextField *projectStatus;
 @property(nonatomic, strong) NSMutableArray<NSURL *> *mediaItems;
-@property(nonatomic, strong) NSMutableArray<NSURL *> *timelineItems;
+@property(nonatomic, strong) NSMutableArray<NSURL *> *timelineItems;\n@property(nonatomic, strong) NSMutableArray<NSNumber *> *clipWidths;\n@property(nonatomic, strong) NSMutableArray<NSNumber *> *clipOffsets;
 @property(nonatomic, strong) NSView *mediaList;
 @property(nonatomic, strong) NSURL *selectedMediaURL;
 @property(nonatomic, strong) NSMutableDictionary *selectedClip;
@@ -58,7 +58,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     (void)notification;
     self.mediaItems = [NSMutableArray array];
-    self.timelineItems = [NSMutableArray array];
+    self.timelineItems = [NSMutableArray array];\n    self.clipWidths = [NSMutableArray array]; self.clipOffsets = [NSMutableArray array];
     self.projectFrameRate = 30;
     NSRect frame = NSMakeRect(0, 0, 1440, 900);
     self.window = [[NSWindow alloc] initWithContentRect:frame
@@ -217,9 +217,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSMenuItem *del=[[NSMenuItem alloc] initWithTitle:@"Delete Selected Clip" action:@selector(deleteSelectedClip:) keyEquivalent:@""]; del.target=self; [em addItem:del]; edit.submenu=em; [main addItem:edit]; NSApp.mainMenu=main;
 }
 - (void)addMediaURLs:(NSArray<NSURL *> *)urls { for(NSURL *u in urls) if(![self.mediaItems containsObject:u]) [self.mediaItems addObject:u]; [self rebuildMediaLibrary]; self.projectStatus.stringValue=[NSString stringWithFormat:@"%lu media item(s) imported",(unsigned long)self.mediaItems.count]; }
-- (void)appendURLToTimeline:(NSURL *)url { if(!url)return; if(![self.timelineItems containsObject:url]) [self.timelineItems addObject:url]; self.selectedMediaURL=url; [self rebuildTimeline]; self.projectStatus.stringValue=[NSString stringWithFormat:@"%lu clip(s) on timeline",(unsigned long)self.timelineItems.count]; }
-- (void)splitSelectedClip:(id)sender { (void)sender; if(!self.selectedClip){ NSBeep(); return; } NSUInteger i=[self.timelineItems indexOfObject:self.selectedClip[@"url"]]; if(i==NSNotFound)return; NSURL *url=self.selectedClip[@"url"]; [self.timelineItems insertObject:url atIndex:i+1]; self.selectedClip=nil; [self rebuildTimeline]; }
-- (void)deleteSelectedClip:(id)sender { (void)sender; if(!self.selectedClip)return; NSUInteger idx=[self.selectedClip[@"index"] unsignedIntegerValue]; if(idx<self.timelineItems.count) [self.timelineItems removeObjectAtIndex:idx]; self.selectedClip=nil; [self rebuildTimeline]; }
+- (void)appendURLToTimeline:(NSURL *)url { if(!url)return; [self.timelineItems addObject:url]; [self.clipWidths addObject:@166]; [self.clipOffsets addObject:@(4+self.timelineItems.count*174)]; self.selectedMediaURL=url; [self rebuildTimeline]; self.projectStatus.stringValue=[NSString stringWithFormat:@"%lu clip(s) on timeline",(unsigned long)self.timelineItems.count]; }
+- (void)splitSelectedClip:(id)sender { (void)sender; if(!self.selectedClip){ NSBeep(); return; } NSUInteger i=[self.selectedClip[@"index"] unsignedIntegerValue]; if(i>=self.timelineItems.count)return; NSURL *url=self.timelineItems[i]; CGFloat old=self.clipWidths[i].doubleValue; if(old<80){NSBeep();return;} self.clipWidths[i]=@(old/2); [self.timelineItems insertObject:url atIndex:i+1]; [self.clipWidths insertObject:@(old/2) atIndex:i+1]; [self.clipOffsets insertObject:@(self.clipOffsets[i].doubleValue+old/2) atIndex:i+1]; self.selectedClip=nil; [self rebuildTimeline]; }
+- (void)deleteSelectedClip:(id)sender { (void)sender; if(!self.selectedClip)return; NSUInteger idx=[self.selectedClip[@"index"] unsignedIntegerValue]; if(idx<self.timelineItems.count){[self.timelineItems removeObjectAtIndex:idx];[self.clipWidths removeObjectAtIndex:idx];[self.clipOffsets removeObjectAtIndex:idx];} self.selectedClip=nil; [self rebuildTimeline]; }
 
 - (void)changeFrameRate:(id)sender {
     (void)sender;
@@ -309,10 +309,10 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         if (row == 1 || row == 2) {
             for (NSInteger i = 0; i < (NSInteger)self.timelineItems.count; i++) {
                 NSURL *url = self.timelineItems[i];
-                NFXClipView *clip = [[NFXClipView alloc] initWithFrame:NSMakeRect(4 + i * 174, 3, 166, 23)];
+                NFXClipView *clip = [[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue, 3, self.clipWidths[i].doubleValue, 23)];
                 __weak NFXClipView *weakClip = clip;
                 clip.onSelect = ^{ weakSelf.selectedClip = [@{@"url": url, @"index": @(i)} mutableCopy]; weakSelf.projectStatus.stringValue = url.lastPathComponent; };
-                clip.onChange = ^(CGFloat x, CGFloat width) { weakClip.frame = NSMakeRect(x, 3, width, 23); };
+                clip.onChange = ^(CGFloat x, CGFloat width) { weakClip.frame = NSMakeRect(x, 3, width, 23); weakSelf.clipOffsets[i]=@(x); weakSelf.clipWidths[i]=@(width); };
                 clip.wantsLayer = YES;
                 clip.layer.cornerRadius = 3;
                 [lane addSubview:clip];
