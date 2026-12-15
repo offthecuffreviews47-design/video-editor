@@ -44,7 +44,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic, strong) NSPopUpButton *frameRatePopup;
 @property(nonatomic, strong) NSTextField *projectStatus;
 @property(nonatomic, strong) NSMutableArray<NSURL *> *mediaItems;
-@property(nonatomic, strong) NSMutableArray<NSURL *> *timelineItems;\n@property(nonatomic, strong) NSMutableArray<NSNumber *> *clipWidths;\n@property(nonatomic, strong) NSMutableArray<NSNumber *> *clipOffsets;
+@property(nonatomic, strong) NSMutableArray<NSURL *> *timelineItems;
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *clipWidths;
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *clipOffsets;
 @property(nonatomic, strong) NSView *mediaList;
 @property(nonatomic, strong) NSURL *selectedMediaURL;
 @property(nonatomic, strong) NSMutableDictionary *selectedClip;
@@ -58,7 +60,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     (void)notification;
     self.mediaItems = [NSMutableArray array];
-    self.timelineItems = [NSMutableArray array];\n    self.clipWidths = [NSMutableArray array]; self.clipOffsets = [NSMutableArray array];
+    self.timelineItems = [NSMutableArray array];
+    self.clipWidths = [NSMutableArray array]; self.clipOffsets = [NSMutableArray array];
     self.projectFrameRate = 30;
     NSRect frame = NSMakeRect(0, 0, 1440, 900);
     self.window = [[NSWindow alloc] initWithContentRect:frame
