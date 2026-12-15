@@ -21,7 +21,7 @@ add_executable(NOCTURNEVideo MACOSX_BUNDLE
   src/AudioMixerView.mm
 )
 target_include_directories(NOCTURNEVideo PRIVATE src)
-target_compile_options(NOCTURNEVideo PRIVATE -Wall -Wextra)
+target_compile_options(NOCTURNEVideo PRIVATE -Wall -Wextra -fobjc-arc)
 target_link_libraries(NOCTURNEVideo PRIVATE
   "-framework AppKit" "-framework AVKit" "-framework AVFoundation" "-framework AVFAudio"
   "-framework CoreMedia" "-framework CoreVideo" "-framework VideoToolbox"
