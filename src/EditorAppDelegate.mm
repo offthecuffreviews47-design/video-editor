@@ -19,12 +19,23 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 
 
 @interface NFXClipView : NSView
+@property(nonatomic,copy) void (^dropHandler)(NSArray<NSURL *> *);
 @property(nonatomic,copy) void (^onSelect)(void);
 @property(nonatomic,copy) void (^onChange)(CGFloat,CGFloat);
 @property(nonatomic) CGFloat downX,initialX,initialWidth;
 @property(nonatomic) BOOL trim;
 @end
 @implementation NFXClipView
+- (instancetype)initWithFrame:(NSRect)frame {
+    if ((self = [super initWithFrame:frame])) [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+    return self;
+}
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender { (void)sender; return NSDragOperationCopy; }
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    NSArray<NSURL *> *urls = [sender.draggingPasteboard readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}];
+    if (urls.count && self.dropHandler) self.dropHandler(urls);
+    return urls.count > 0;
+}
 - (void)drawRect:(NSRect)r { (void)r; [[NSColor colorWithCalibratedRed:.30 green:.23 blue:.45 alpha:1] setFill]; [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:4 yRadius:4] fill]; }
 - (NSView *)hitTest:(NSPoint)p { return NSPointInRect(p,self.bounds) ? self : nil; }
 - (void)mouseDown:(NSEvent *)e { if(self.onSelect)self.onSelect(); self.downX=e.locationInWindow.x; self.initialX=self.frame.origin.x; self.initialWidth=self.frame.size.width; CGFloat local=[self convertPoint:e.locationInWindow fromView:nil].x; self.trim=(self.initialWidth-local)<12; }
@@ -330,14 +341,24 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         NSTextField *label = [self text:tracks[row] size:9 color:EditorColor(0.66, 0.69, 0.76)];
         label.frame = NSMakeRect(4, y + 7, 116, 18);
         [self.clipList addSubview:label];
-        NSView *lane = [self panel:NSMakeRect(124, y + 2, contentWidth - 132, 29) color:EditorColor(0.105, 0.11, 0.13)];
+        NFXDropView *lane = [[NFXDropView alloc] initWithFrame:NSMakeRect(124, y + 2, contentWidth - 132, 29)];
+        lane.wantsLayer = YES;
+        lane.layer.backgroundColor = EditorColor(0.105, 0.11, 0.13).CGColor;
         lane.layer.cornerRadius = 3;
+        lane.dropHandler = ^(NSArray<NSURL *> *urls) {
+            [weakSelf addMediaURLs:urls];
+            for (NSURL *url in urls) [weakSelf appendURLToTimeline:url];
+        };
         [self.clipList addSubview:lane];
         if (row == 1 || row == 2) {
             for (NSInteger i = 0; i < (NSInteger)self.timelineItems.count; i++) {
                 NSURL *url = self.timelineItems[i];
                 NFXClipView *clip = [[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue, 3, self.clipWidths[i].doubleValue, 23)];
                 __weak NFXClipView *weakClip = clip;
+                clip.dropHandler = ^(NSArray<NSURL *> *urls) {
+                    [weakSelf addMediaURLs:urls];
+                    for (NSURL *droppedURL in urls) [weakSelf appendURLToTimeline:droppedURL];
+                };
                 clip.onSelect = ^{ weakSelf.selectedClip = [@{@"url": url, @"index": @(i)} mutableCopy]; weakSelf.projectStatus.stringValue = url.lastPathComponent; };
                 clip.onChange = ^(CGFloat x, CGFloat width) { weakClip.frame = NSMakeRect(x, 3, width, 23); weakSelf.clipOffsets[i]=@(x); weakSelf.clipWidths[i]=@(width); };
                 clip.wantsLayer = YES;
