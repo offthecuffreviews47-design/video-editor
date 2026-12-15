@@ -342,7 +342,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 }
 - (void)normalizeMagneticStoryline {
     NSUInteger count=self.timelineItems.count;
-    if(count<2) return;
+    if(count==0) return;
     NSMutableArray<NSDictionary *> *ordered=[NSMutableArray arrayWithCapacity:count];
     for(NSUInteger i=0;i<count;i++) {
         [ordered addObject:@{@"url":self.timelineItems[i],@"width":self.clipWidths[i],@"offset":self.clipOffsets[i],@"sourceIn":self.clipSourceIns[i],@"sourceDuration":self.clipSourceDurations[i]}];
@@ -571,7 +571,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSMutableArray<AVURLAsset *> *assets=[NSMutableArray array];
     for(NSURL *url in sources) [assets addObject:[AVURLAsset URLAssetWithURL:url options:@{AVURLAssetPreferPreciseDurationAndTimingKey:@YES}]];
     dispatch_group_t group=dispatch_group_create();
-    for(AVURLAsset *asset in assets){dispatch_group_enter(group);[asset loadValuesAsynchronouslyForKeys:@[@"tracks"] completionHandler:^{dispatch_group_leave(group);}];}
+    for(AVURLAsset *asset in assets){dispatch_group_enter(group);[asset loadValuesAsynchronouslyForKeys:@[@"tracks",@"duration"] completionHandler:^{dispatch_group_leave(group);}];}
     dispatch_group_notify(group,dispatch_get_main_queue(),^{
         AVMutableComposition *composition=[AVMutableComposition composition];
         AVMutableCompositionTrack *video=[composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
