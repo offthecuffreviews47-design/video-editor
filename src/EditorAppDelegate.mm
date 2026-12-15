@@ -64,9 +64,10 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @interface NFXClipView : NSView
 @property(nonatomic,copy) void (^dropHandler)(NSArray<NSURL *> *);
 @property(nonatomic,copy) void (^onSelect)(void);
-@property(nonatomic,copy) void (^onChange)(CGFloat,CGFloat);
+@property(nonatomic,copy) void (^onChange)(CGFloat,CGFloat,CGFloat,NSInteger);
 @property(nonatomic) CGFloat downX,initialX,initialWidth;
 @property(nonatomic) BOOL trim;
+@property(nonatomic) NSInteger trimEdge;
 @end
 @implementation NFXClipView
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -81,8 +82,23 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 }
 - (void)drawRect:(NSRect)r { (void)r; [[NSColor colorWithCalibratedRed:.30 green:.23 blue:.45 alpha:1] setFill]; [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:4 yRadius:4] fill]; }
 - (NSView *)hitTest:(NSPoint)p { return NSPointInRect(p,self.bounds) ? self : nil; }
-- (void)mouseDown:(NSEvent *)e { if(self.onSelect)self.onSelect(); self.downX=e.locationInWindow.x; self.initialX=self.frame.origin.x; self.initialWidth=self.frame.size.width; CGFloat local=[self convertPoint:e.locationInWindow fromView:nil].x; self.trim=(self.initialWidth-local)<12; }
-- (void)mouseDragged:(NSEvent *)e { CGFloat dx=e.locationInWindow.x-self.downX; CGFloat x=self.trim?self.initialX:MAX(0,self.initialX+dx); CGFloat w=self.trim?MAX(40,self.initialWidth+dx):self.initialWidth; if(self.onChange)self.onChange(x,w); }
+- (void)mouseDown:(NSEvent *)e {
+    if(self.onSelect)self.onSelect();
+    self.downX=e.locationInWindow.x;
+    self.initialX=self.frame.origin.x;
+    self.initialWidth=self.frame.size.width;
+    CGFloat local=[self convertPoint:e.locationInWindow fromView:nil].x;
+    self.trimEdge = local < 10 ? -1 : ((self.initialWidth-local) < 10 ? 1 : 0);
+    self.trim = self.trimEdge != 0;
+}
+- (void)mouseDragged:(NSEvent *)e {
+    CGFloat dx=e.locationInWindow.x-self.downX;
+    CGFloat x=self.initialX, w=self.initialWidth;
+    if(self.trimEdge < 0) { x=MAX(0,self.initialX+dx); w=MAX(12,self.initialWidth-dx); }
+    else if(self.trimEdge > 0) { w=MAX(12,self.initialWidth+dx); }
+    else { x=MAX(0,self.initialX+dx); }
+    if(self.onChange)self.onChange(x,w,dx,self.trimEdge);
+}
 @end
 
 @interface EditorAppDelegate ()
@@ -102,6 +118,10 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic, strong) NSMutableArray<NSURL *> *timelineItems;
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *clipWidths;
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *clipOffsets;
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *clipSourceIns;
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *clipSourceDurations;
+@property(nonatomic) CGFloat timelinePixelsPerSecond;
+@property(nonatomic) CGFloat playheadX;
 @property(nonatomic, strong) NSView *mediaList;
 @property(nonatomic, strong) NSURL *selectedMediaURL;
 @property(nonatomic, strong) NSMutableDictionary *selectedClip;
@@ -117,6 +137,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.mediaItems = [NSMutableArray array];
     self.timelineItems = [NSMutableArray array];
     self.clipWidths = [NSMutableArray array]; self.clipOffsets = [NSMutableArray array];
+    self.clipSourceIns = [NSMutableArray array]; self.clipSourceDurations = [NSMutableArray array];
+    self.timelinePixelsPerSecond = 48.0;
+    self.playheadX = 0;
     self.projectFrameRate = 30;
     NSRect frame = NSMakeRect(0, 0, 1440, 900);
     self.window = [[NSWindow alloc] initWithContentRect:frame
@@ -295,9 +318,59 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [self rebuildMediaLibrary];
     self.projectStatus.stringValue = [NSString stringWithFormat:@"%lu media item(s) imported • %@ selected", (unsigned long)self.mediaItems.count, self.selectedMediaURL.lastPathComponent ?: @"no media"];
 }
-- (void)appendURLToTimeline:(NSURL *)url { if(!url)return; [self.timelineItems addObject:url]; [self.clipWidths addObject:@166]; [self.clipOffsets addObject:@(4+(self.timelineItems.count-1)*174)]; self.selectedMediaURL=url; [self rebuildTimeline]; self.projectStatus.stringValue=[NSString stringWithFormat:@"%lu clip(s) on timeline",(unsigned long)self.timelineItems.count]; }
-- (void)splitSelectedClip:(id)sender { (void)sender; if(!self.selectedClip){ NSBeep(); return; } NSUInteger i=[self.selectedClip[@"index"] unsignedIntegerValue]; if(i>=self.timelineItems.count)return; NSURL *url=self.timelineItems[i]; CGFloat old=self.clipWidths[i].doubleValue; if(old<80){NSBeep();return;} self.clipWidths[i]=@(old/2); [self.timelineItems insertObject:url atIndex:i+1]; [self.clipWidths insertObject:@(old/2) atIndex:i+1]; [self.clipOffsets insertObject:@(self.clipOffsets[i].doubleValue+old/2) atIndex:i+1]; self.selectedClip=nil; [self rebuildTimeline]; }
-- (void)deleteSelectedClip:(id)sender { (void)sender; if(!self.selectedClip)return; NSUInteger idx=[self.selectedClip[@"index"] unsignedIntegerValue]; if(idx<self.timelineItems.count){[self.timelineItems removeObjectAtIndex:idx];[self.clipWidths removeObjectAtIndex:idx];[self.clipOffsets removeObjectAtIndex:idx];} self.selectedClip=nil; [self rebuildTimeline]; }
+- (void)appendURLToTimeline:(NSURL *)url {
+    if(!url) return;
+    AVURLAsset *asset=[AVURLAsset URLAssetWithURL:url options:nil];
+    double seconds=CMTimeGetSeconds(asset.duration);
+    if(!isfinite(seconds) || seconds<=0) seconds=4.0;
+    CGFloat width=MAX(48.0,seconds*self.timelinePixelsPerSecond);
+    CGFloat end=0;
+    for(NSUInteger i=0;i<self.clipOffsets.count;i++) end=MAX(end,self.clipOffsets[i].doubleValue+self.clipWidths[i].doubleValue);
+    [self.timelineItems addObject:url];
+    [self.clipWidths addObject:@(width)];
+    [self.clipOffsets addObject:@(end+4)];
+    [self.clipSourceIns addObject:@0];
+    [self.clipSourceDurations addObject:@(seconds)];
+    self.selectedMediaURL=url;
+    [self rebuildTimeline];
+    self.projectStatus.stringValue=[NSString stringWithFormat:@"Added %@ to primary storyline",url.lastPathComponent];
+}
+- (void)splitSelectedClip:(id)sender {
+    (void)sender;
+    if(!self.selectedClip){ NSBeep(); return; }
+    NSUInteger i=[self.selectedClip[@"index"] unsignedIntegerValue];
+    if(i>=self.timelineItems.count) return;
+    CGFloat oldWidth=self.clipWidths[i].doubleValue;
+    if(oldWidth<24){ NSBeep(); return; }
+    CGFloat leftWidth=floor(oldWidth/2.0), rightWidth=oldWidth-leftWidth;
+    double oldDuration=self.clipSourceDurations[i].doubleValue;
+    double leftDuration=oldDuration*(leftWidth/oldWidth);
+    NSURL *url=self.timelineItems[i];
+    self.clipWidths[i]=@(leftWidth);
+    self.clipSourceDurations[i]=@(leftDuration);
+    [self.timelineItems insertObject:url atIndex:i+1];
+    [self.clipWidths insertObject:@(rightWidth) atIndex:i+1];
+    [self.clipOffsets insertObject:@(self.clipOffsets[i].doubleValue+leftWidth) atIndex:i+1];
+    [self.clipSourceIns insertObject:@(self.clipSourceIns[i].doubleValue+leftDuration) atIndex:i+1];
+    [self.clipSourceDurations insertObject:@(oldDuration-leftDuration) atIndex:i+1];
+    self.selectedClip=[@{@"url":url,@"index":@(i+1)} mutableCopy];
+    [self rebuildTimeline];
+}
+- (void)deleteSelectedClip:(id)sender {
+    (void)sender;
+    if(!self.selectedClip) return;
+    NSUInteger idx=[self.selectedClip[@"index"] unsignedIntegerValue];
+    if(idx>=self.timelineItems.count) return;
+    CGFloat start=self.clipOffsets[idx].doubleValue, removed=self.clipWidths[idx].doubleValue;
+    [self.timelineItems removeObjectAtIndex:idx];
+    [self.clipWidths removeObjectAtIndex:idx];
+    [self.clipOffsets removeObjectAtIndex:idx];
+    [self.clipSourceIns removeObjectAtIndex:idx];
+    [self.clipSourceDurations removeObjectAtIndex:idx];
+    for(NSUInteger j=0;j<self.clipOffsets.count;j++) if(self.clipOffsets[j].doubleValue>=start+removed-0.5) self.clipOffsets[j]=@(MAX(0,self.clipOffsets[j].doubleValue-removed-4));
+    self.selectedClip=nil;
+    [self rebuildTimeline];
+}
 
 - (void)changeFrameRate:(id)sender {
     (void)sender;
@@ -398,7 +471,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             for (NSURL *url in urls) [weakSelf appendURLToTimeline:url];
         };
         [self.clipList addSubview:lane];
-        if (row == 1 || row == 2) {
+        if (row == 1) {
             for (NSInteger i = 0; i < (NSInteger)self.timelineItems.count; i++) {
                 NSURL *url = self.timelineItems[i];
                 NFXClipView *clip = [[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue, 3, self.clipWidths[i].doubleValue, 23)];
@@ -407,8 +480,28 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
                     [weakSelf addMediaURLs:urls];
                     for (NSURL *droppedURL in urls) [weakSelf appendURLToTimeline:droppedURL];
                 };
-                clip.onSelect = ^{ weakSelf.selectedClip = [@{@"url": url, @"index": @(i)} mutableCopy]; weakSelf.projectStatus.stringValue = url.lastPathComponent; };
-                clip.onChange = ^(CGFloat x, CGFloat width) { weakClip.frame = NSMakeRect(x, 3, width, 23); weakSelf.clipOffsets[i]=@(x); weakSelf.clipWidths[i]=@(width); };
+                clip.onSelect = ^{ weakSelf.selectedClip = [@{@"url": url, @"index": @(i)} mutableCopy]; weakSelf.projectStatus.stringValue = [NSString stringWithFormat:@"Selected clip: %@",url.lastPathComponent]; };
+                clip.onChange = ^(CGFloat x, CGFloat width, CGFloat dx, NSInteger edge) {
+                    weakClip.frame = NSMakeRect(x, 3, width, 23);
+                    if(edge<0) {
+                        double delta=dx/weakSelf.timelinePixelsPerSecond;
+                        weakSelf.clipSourceIns[i]=@(MAX(0,weakSelf.clipSourceIns[i].doubleValue+delta));
+                        weakSelf.clipSourceDurations[i]=@(MAX(0.05,weakSelf.clipSourceDurations[i].doubleValue-delta));
+                        weakSelf.clipOffsets[i]=@(x);
+                    } else if(edge>0) {
+                        weakSelf.clipSourceDurations[i]=@(MAX(0.05,width/weakSelf.timelinePixelsPerSecond));
+                    } else {
+                        CGFloat snapped=MAX(0,x);
+                        for(NSUInteger j=0;j<weakSelf.clipOffsets.count;j++) if(j!=(NSUInteger)i) {
+                            CGFloat end=weakSelf.clipOffsets[j].doubleValue+weakSelf.clipWidths[j].doubleValue;
+                            if(fabs(snapped-end)<9) snapped=end+4;
+                            if(fabs(snapped-(weakSelf.clipOffsets[j].doubleValue-weakSelf.clipWidths[i].doubleValue))<9) snapped=MAX(0,weakSelf.clipOffsets[j].doubleValue-weakSelf.clipWidths[i].doubleValue-4);
+                        }
+                        weakSelf.clipOffsets[i]=@(snapped);
+                        weakClip.frame=NSMakeRect(snapped,3,width,23);
+                    }
+                    weakSelf.clipWidths[i]=@(width);
+                };
                 clip.wantsLayer = YES;
                 clip.layer.cornerRadius = 3;
                 [lane addSubview:clip];
@@ -426,74 +519,70 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 
 - (void)playSequence:(id)sender {
     (void)sender;
-    if (self.timelineItems.count == 0) { NSBeep(); return; }
-    NSArray<NSURL *> *sources = [self.timelineItems copy];
-    NSString *fpsTitle = self.frameRatePopup.titleOfSelectedItem ?: @"30";
-    int32_t fpsNumerator = 30, fpsDenominator = 1;
-    if ([fpsTitle isEqualToString:@"23.976"]) { fpsNumerator = 24000; fpsDenominator = 1001; }
-    else if ([fpsTitle isEqualToString:@"29.97"]) { fpsNumerator = 30000; fpsDenominator = 1001; }
-    else { fpsNumerator = (int32_t)llround(fpsTitle.doubleValue); }
-    self.projectStatus.stringValue = @"Preparing real-time sequence playback…";
-    NSMutableArray<AVURLAsset *> *assets = [NSMutableArray arrayWithCapacity:sources.count];
-    for (NSURL *url in sources) [assets addObject:[AVURLAsset URLAssetWithURL:url options:@{AVURLAssetPreferPreciseDurationAndTimingKey:@YES}]];
-    dispatch_group_t group = dispatch_group_create();
-    for (AVURLAsset *asset in assets) {
-        dispatch_group_enter(group);
-        [asset loadValuesAsynchronouslyForKeys:@[@"tracks", @"duration"] completionHandler:^{ dispatch_group_leave(group); }];
-    }
-    dispatch_group_notify(group, dispatch_get_main_queue(), ^{
-        AVMutableComposition *composition = [AVMutableComposition composition];
-        AVMutableCompositionTrack *video = [composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
-        AVMutableCompositionTrack *audio = [composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
-        CMTime cursor = kCMTimeZero;
-        CGSize renderSize = CGSizeMake(1920, 1080);
-        BOOL insertedVideo = NO;
-        for (AVURLAsset *asset in assets) {
-            NSError *error = nil;
-            if ([asset statusOfValueForKey:@"tracks" error:&error] != AVKeyValueStatusLoaded ||
-                [asset statusOfValueForKey:@"duration" error:&error] != AVKeyValueStatusLoaded) continue;
-            CMTime duration = asset.duration;
-            if (!CMTIME_IS_NUMERIC(duration) || CMTimeCompare(duration, kCMTimeZero) <= 0) continue;
-            AVAssetTrack *sourceVideo = [[asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
-            AVAssetTrack *sourceAudio = [[asset tracksWithMediaType:AVMediaTypeAudio] firstObject];
-            if (sourceVideo && video) {
-                if (!insertedVideo && sourceVideo.naturalSize.width > 0 && sourceVideo.naturalSize.height > 0) {
-                    renderSize = CGSizeMake(fabs(sourceVideo.naturalSize.width), fabs(sourceVideo.naturalSize.height));
-                    insertedVideo = YES;
-                }
-                [video insertTimeRange:CMTimeRangeMake(kCMTimeZero, duration) ofTrack:sourceVideo atTime:cursor error:&error];
+    if(self.timelineItems.count==0){ NSBeep(); return; }
+    NSArray<NSURL *> *sources=[self.timelineItems copy];
+    NSArray<NSNumber *> *starts=[self.clipOffsets copy];
+    NSArray<NSNumber *> *widths=[self.clipWidths copy];
+    NSArray<NSNumber *> *sourceIns=[self.clipSourceIns copy];
+    NSArray<NSNumber *> *sourceDurations=[self.clipSourceDurations copy];
+    NSString *fps=self.frameRatePopup.titleOfSelectedItem ?: @"30";
+    int32_t n=30,d=1;
+    if([fps isEqualToString:@"23.976"]){n=24000;d=1001;}
+    else if([fps isEqualToString:@"29.97"]){n=30000;d=1001;}
+    else n=(int32_t)llround(fps.doubleValue);
+    self.projectStatus.stringValue=@"Preparing edited timeline…";
+    NSMutableArray<AVURLAsset *> *assets=[NSMutableArray array];
+    for(NSURL *url in sources) [assets addObject:[AVURLAsset URLAssetWithURL:url options:@{AVURLAssetPreferPreciseDurationAndTimingKey:@YES}]];
+    dispatch_group_t group=dispatch_group_create();
+    for(AVURLAsset *asset in assets){dispatch_group_enter(group);[asset loadValuesAsynchronouslyForKeys:@[@"tracks"] completionHandler:^{dispatch_group_leave(group);}];}
+    dispatch_group_notify(group,dispatch_get_main_queue(),^{
+        AVMutableComposition *composition=[AVMutableComposition composition];
+        AVMutableCompositionTrack *video=[composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+        AVMutableCompositionTrack *audio=[composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
+        CGSize render=CGSizeMake(1920,1080);
+        BOOL hasVideo=NO;
+        for(NSUInteger i=0;i<assets.count;i++){
+            AVURLAsset *asset=assets[i];
+            AVAssetTrack *v=[[asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
+            AVAssetTrack *a=[[asset tracksWithMediaType:AVMediaTypeAudio] firstObject];
+            double srcIn=sourceIns[i].doubleValue;
+            double dur=MIN(sourceDurations[i].doubleValue,MAX(0.0,CMTimeGetSeconds(asset.duration)-srcIn));
+            if(!isfinite(dur)||dur<=0.02) continue;
+            CMTime sourceStart=CMTimeMakeWithSeconds(srcIn,600);
+            CMTime sourceDuration=CMTimeMakeWithSeconds(dur,600);
+            CMTime timelineStart=CMTimeMakeWithSeconds(starts[i].doubleValue/self.timelinePixelsPerSecond,600);
+            NSError *error=nil;
+            if(v){
+                if(!hasVideo && v.naturalSize.width>0 && v.naturalSize.height>0){render=CGSizeMake(fabs(v.naturalSize.width),fabs(v.naturalSize.height));hasVideo=YES;}
+                [video insertTimeRange:CMTimeRangeMake(sourceStart,sourceDuration) ofTrack:v atTime:timelineStart error:&error];
+                if(error) NSLog(@"Video insert failed for %@: %@",sources[i],error);
             }
-            if (sourceAudio && audio) {
-                NSError *audioError = nil;
-                [audio insertTimeRange:CMTimeRangeMake(kCMTimeZero, duration) ofTrack:sourceAudio atTime:cursor error:&audioError];
+            if(a){
+                NSError *audioError=nil;
+                [audio insertTimeRange:CMTimeRangeMake(sourceStart,sourceDuration) ofTrack:a atTime:timelineStart error:&audioError];
+                if(audioError) NSLog(@"Audio insert failed for %@: %@",sources[i],audioError);
             }
-            cursor = CMTimeAdd(cursor, duration);
         }
-        if (CMTIME_IS_INVALID(cursor) || CMTimeCompare(cursor, kCMTimeZero) <= 0) {
-            self.projectStatus.stringValue = @"No playable video or audio clips found";
-            NSBeep();
-            return;
+        CMTime total=CMTimeMakeWithSeconds(0,600);
+        for(NSUInteger i=0;i<starts.count;i++){
+            double end=(starts[i].doubleValue+widths[i].doubleValue)/self.timelinePixelsPerSecond;
+            CMTime t=CMTimeMakeWithSeconds(end,600); if(CMTimeCompare(t,total)>0) total=t;
         }
-        AVMutableVideoComposition *videoComposition = [AVMutableVideoComposition videoComposition];
-        videoComposition.renderSize = renderSize;
-        videoComposition.frameDuration = CMTimeMake(fpsDenominator, fpsNumerator);
-        if (insertedVideo && video) {
-            AVMutableVideoCompositionInstruction *instruction = [AVMutableVideoCompositionInstruction videoCompositionInstruction];
-            instruction.timeRange = CMTimeRangeMake(kCMTimeZero, cursor);
-            AVMutableVideoCompositionLayerInstruction *layer = [AVMutableVideoCompositionLayerInstruction videoCompositionLayerInstructionWithAssetTrack:video];
-            instruction.layerInstructions = @[layer];
-            videoComposition.instructions = @[instruction];
+        if(CMTimeCompare(total,kCMTimeZero)<=0){self.projectStatus.stringValue=@"No playable clips in timeline";NSBeep();return;}
+        AVMutableVideoComposition *vc=[AVMutableVideoComposition videoComposition];
+        vc.renderSize=render; vc.frameDuration=CMTimeMake(d,n);
+        if(hasVideo){
+            AVMutableVideoCompositionInstruction *ins=[AVMutableVideoCompositionInstruction videoCompositionInstruction];
+            ins.timeRange=CMTimeRangeMake(kCMTimeZero,total);
+            AVMutableVideoCompositionLayerInstruction *layer=[AVMutableVideoCompositionLayerInstruction videoCompositionLayerInstructionWithAssetTrack:video];
+            ins.layerInstructions=@[layer]; vc.instructions=@[ins];
         }
-        AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:composition];
-        if (insertedVideo) item.videoComposition = videoComposition;
-        self.player = [AVPlayer playerWithPlayerItem:item];
-        self.playerView.player = self.player;
-        self.playerView.hidden = NO;
-        self.mixerVisible = NO;
-        [self.mixerView removeFromSuperview];
-        self.mixerButton.title = @"AUDIO MIXER";
+        AVPlayerItem *item=[AVPlayerItem playerItemWithAsset:composition];
+        if(hasVideo)item.videoComposition=vc;
+        self.player=[AVPlayer playerWithPlayerItem:item]; self.playerView.player=self.player; self.playerView.hidden=NO;
+        self.mixerVisible=NO; [self.mixerView removeFromSuperview]; self.mixerButton.title=@"AUDIO MIXER";
         [self.player play];
-        self.projectStatus.stringValue = [NSString stringWithFormat:@"Sequence playing • %@ fps • %lu clips", fpsTitle, (unsigned long)sources.count];
+        self.projectStatus.stringValue=[NSString stringWithFormat:@"Playing edited timeline • %@ fps • %lu clips",fps,(unsigned long)sources.count];
     });
 }
 - (void)togglePlayback:(id)sender { (void)sender; if(self.player.rate>0) [self.player pause]; else [self.player play]; }
