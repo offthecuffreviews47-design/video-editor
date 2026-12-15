@@ -29,7 +29,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 - (void)mouseDown:(NSEvent *)e { if(self.onSelect)self.onSelect(); self.downX=e.locationInWindow.x; self.initialX=self.frame.origin.x; self.initialWidth=self.frame.size.width; CGFloat local=[self convertPoint:e.locationInWindow fromView:nil].x; self.trim=(self.initialWidth-local)<12; }
 - (void)mouseDragged:(NSEvent *)e { CGFloat dx=e.locationInWindow.x-self.downX; CGFloat x=self.trim?self.initialX:MAX(0,self.initialX+dx); CGFloat w=self.trim?MAX(40,self.initialWidth+dx):self.initialWidth; if(self.onChange)self.onChange(x,w); }
 @end
-\n@interface EditorAppDelegate ()
+
+@interface EditorAppDelegate ()
 @property(nonatomic, strong) NSWindow *window;
 @property(nonatomic, strong) NSView *rootView;
 @property(nonatomic, strong) NSView *workspace;
@@ -44,7 +45,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic, strong) NSTextField *projectStatus;
 @property(nonatomic, strong) NSMutableArray<NSURL *> *mediaItems;
 @property(nonatomic, strong) NSMutableArray<NSURL *> *timelineItems;
-@property(nonatomic, strong) NSView *mediaList;\n@property(nonatomic, strong) NSURL *selectedMediaURL;\n@property(nonatomic, strong) NSMutableDictionary *selectedClip;
+@property(nonatomic, strong) NSView *mediaList;
+@property(nonatomic, strong) NSURL *selectedMediaURL;
+@property(nonatomic, strong) NSMutableDictionary *selectedClip;
 @property(nonatomic, strong) NSView *clipList;
 @property(nonatomic) BOOL mixerVisible;
 @property(nonatomic) NSInteger projectFrameRate;
@@ -64,12 +67,15 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.window.title = @"NOCTURNE Video";
     self.window.minSize = NSMakeSize(1050, 680);
     self.window.backgroundColor = EditorColor(0.055, 0.058, 0.068);
-    self.rootView = [[NFXDropView alloc] initWithFrame:frame];\n    __weak typeof(self) weakSelf = self;\n    ((NFXDropView *)self.rootView).dropHandler = ^(NSArray<NSURL *> *urls) { [weakSelf addMediaURLs:urls]; };
+    self.rootView = [[NFXDropView alloc] initWithFrame:frame];
+    __weak typeof(self) weakSelf = self;
+    ((NFXDropView *)self.rootView).dropHandler = ^(NSArray<NSURL *> *urls) { [weakSelf addMediaURLs:urls]; };
     self.rootView.wantsLayer = YES;
     self.rootView.layer.backgroundColor = EditorColor(0.055, 0.058, 0.068).CGColor;
     self.rootView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     self.window.contentView = self.rootView;
-    [self buildMenu];\n    [self buildInterface];
+    [self buildMenu];
+    [self buildInterface];
     [self.window center];
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
@@ -125,7 +131,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [header addSubview:self.mixerButton];
 
     CGFloat bodyHeight = height - 54 - 250;
-    self.browser = [[NFXDropView alloc] initWithFrame:NSMakeRect(0, 250, 240, bodyHeight)];\n    self.browser.wantsLayer = YES; self.browser.layer.backgroundColor = EditorColor(0.085, 0.09, 0.105).CGColor;\n    ((NFXDropView *)self.browser).dropHandler = ^(NSArray<NSURL *> *urls) { [weakSelf addMediaURLs:urls]; };
+    self.browser = [[NFXDropView alloc] initWithFrame:NSMakeRect(0, 250, 240, bodyHeight)];
+    self.browser.wantsLayer = YES; self.browser.layer.backgroundColor = EditorColor(0.085, 0.09, 0.105).CGColor;
+    ((NFXDropView *)self.browser).dropHandler = ^(NSArray<NSURL *> *urls) { [weakSelf addMediaURLs:urls]; };
     self.browser.autoresizingMask = NSViewHeightSizable | NSViewMaxXMargin;
     [self.rootView addSubview:self.browser];
     NSTextField *browserTitle = [self text:@"MEDIA LIBRARY" size:11 color:EditorColor(0.70, 0.72, 0.77)];
@@ -187,7 +195,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     timelineScroll.autoresizingMask = NSViewWidthSizable;
     timelineScroll.hasHorizontalScroller = YES;
     timelineScroll.hasVerticalScroller = YES;
-    self.clipList = [[NFXDropView alloc] initWithFrame:NSMakeRect(0, 0, width - 42, 170)];\n    ((NFXDropView *)self.clipList).dropHandler = ^(NSArray<NSURL *> *urls) { [weakSelf addMediaURLs:urls]; for (NSURL *u in urls) [weakSelf appendURLToTimeline:u]; };
+    self.clipList = [[NFXDropView alloc] initWithFrame:NSMakeRect(0, 0, width - 42, 170)];
+    ((NFXDropView *)self.clipList).dropHandler = ^(NSArray<NSURL *> *urls) { [weakSelf addMediaURLs:urls]; for (NSURL *u in urls) [weakSelf appendURLToTimeline:u]; };
     timelineScroll.documentView = self.clipList;
     [self.timeline addSubview:timelineScroll];
     [self rebuildTimeline];
@@ -211,7 +220,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 - (void)appendURLToTimeline:(NSURL *)url { if(!url)return; if(![self.timelineItems containsObject:url]) [self.timelineItems addObject:url]; self.selectedMediaURL=url; [self rebuildTimeline]; self.projectStatus.stringValue=[NSString stringWithFormat:@"%lu clip(s) on timeline",(unsigned long)self.timelineItems.count]; }
 - (void)splitSelectedClip:(id)sender { (void)sender; if(!self.selectedClip){ NSBeep(); return; } NSUInteger i=[self.timelineItems indexOfObject:self.selectedClip[@"url"]]; if(i==NSNotFound)return; NSURL *url=self.selectedClip[@"url"]; [self.timelineItems insertObject:url atIndex:i+1]; self.selectedClip=nil; [self rebuildTimeline]; }
 - (void)deleteSelectedClip:(id)sender { (void)sender; if(!self.selectedClip)return; NSUInteger idx=[self.selectedClip[@"index"] unsignedIntegerValue]; if(idx<self.timelineItems.count) [self.timelineItems removeObjectAtIndex:idx]; self.selectedClip=nil; [self rebuildTimeline]; }
-\n- (void)changeFrameRate:(id)sender {
+
+- (void)changeFrameRate:(id)sender {
     (void)sender;
     NSString *value = self.frameRatePopup.titleOfSelectedItem;
     self.projectFrameRate = (NSInteger)llround(value.doubleValue);
@@ -299,7 +309,11 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         if (row == 1 || row == 2) {
             for (NSInteger i = 0; i < (NSInteger)self.timelineItems.count; i++) {
                 NSURL *url = self.timelineItems[i];
-                NFXClipView *clip = [[NFXClipView alloc] initWithFrame:NSMakeRect(4 + i * 174, 3, 166, 23)];\n                __weak NFXClipView *weakClip = clip;\n                clip.onSelect = ^{ weakSelf.selectedClip = [@{@"url": url, @"index": @(i)} mutableCopy]; weakSelf.projectStatus.stringValue = url.lastPathComponent; };\n                clip.onChange = ^(CGFloat x, CGFloat width) { weakClip.frame = NSMakeRect(x, 3, width, 23); };\n                clip.wantsLayer = YES;
+                NFXClipView *clip = [[NFXClipView alloc] initWithFrame:NSMakeRect(4 + i * 174, 3, 166, 23)];
+                __weak NFXClipView *weakClip = clip;
+                clip.onSelect = ^{ weakSelf.selectedClip = [@{@"url": url, @"index": @(i)} mutableCopy]; weakSelf.projectStatus.stringValue = url.lastPathComponent; };
+                clip.onChange = ^(CGFloat x, CGFloat width) { weakClip.frame = NSMakeRect(x, 3, width, 23); };
+                clip.wantsLayer = YES;
                 clip.layer.cornerRadius = 3;
                 [lane addSubview:clip];
                 NSTextField *name = [self text:url.lastPathComponent size:9 color:EditorColor(0.94, 0.93, 0.97)];
@@ -312,7 +326,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.clipList.frame = NSMakeRect(0, 0, contentWidth, contentHeight);
 }
 
-- (void)selectTimelineClip:(NSButton *)sender { if(sender.tag>=0 && sender.tag<(NSInteger)self.timelineItems.count) { self.selectedClip=[@{@"url":self.timelineItems[sender.tag]} mutableCopy]; self.projectStatus.stringValue=[self.timelineItems[sender.tag] lastPathComponent]; } }\n\n- (void)showEditor:(id)sender {
+- (void)selectTimelineClip:(NSButton *)sender { if(sender.tag>=0 && sender.tag<(NSInteger)self.timelineItems.count) { self.selectedClip=[@{@"url":self.timelineItems[sender.tag]} mutableCopy]; self.projectStatus.stringValue=[self.timelineItems[sender.tag] lastPathComponent]; } }
+
+- (void)showEditor:(id)sender {
     (void)sender;
     self.mixerVisible = NO;
     [self.mixerView removeFromSuperview];
