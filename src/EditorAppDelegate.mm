@@ -65,6 +65,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic,copy) void (^dropHandler)(NSArray<NSURL *> *);
 @property(nonatomic,copy) void (^onSelect)(void);
 @property(nonatomic,copy) void (^onChange)(CGFloat,CGFloat,CGFloat,NSInteger);
+@property(nonatomic,copy) void (^onFinish)(void);
 @property(nonatomic) CGFloat downX,initialX,initialWidth;
 @property(nonatomic) BOOL trim;
 @property(nonatomic) NSInteger trimEdge;
@@ -98,6 +99,10 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     else if(self.trimEdge > 0) { w=MAX(12,self.initialWidth+dx); }
     else { x=MAX(0,self.initialX+dx); }
     if(self.onChange)self.onChange(x,w,dx,self.trimEdge);
+}
+- (void)mouseUp:(NSEvent *)event {
+    (void)event;
+    if(self.onFinish) self.onFinish();
 }
 @end
 
@@ -335,6 +340,34 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [self rebuildTimeline];
     self.projectStatus.stringValue=[NSString stringWithFormat:@"Added %@ to primary storyline",url.lastPathComponent];
 }
+- (void)normalizeMagneticStoryline {
+    NSUInteger count=self.timelineItems.count;
+    if(count<2) return;
+    NSMutableArray<NSDictionary *> *ordered=[NSMutableArray arrayWithCapacity:count];
+    for(NSUInteger i=0;i<count;i++) {
+        [ordered addObject:@{@"url":self.timelineItems[i],@"width":self.clipWidths[i],@"offset":self.clipOffsets[i],@"sourceIn":self.clipSourceIns[i],@"sourceDuration":self.clipSourceDurations[i]}];
+    }
+    [ordered sortUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b) {
+        return [a[@"offset"] compare:b[@"offset"]];
+    }];
+    [self.timelineItems removeAllObjects]; [self.clipWidths removeAllObjects]; [self.clipOffsets removeAllObjects];
+    [self.clipSourceIns removeAllObjects]; [self.clipSourceDurations removeAllObjects];
+    CGFloat cursor=4;
+    for(NSDictionary *clip in ordered) {
+        [self.timelineItems addObject:clip[@"url"]];
+        [self.clipWidths addObject:clip[@"width"]];
+        [self.clipOffsets addObject:@(cursor)];
+        [self.clipSourceIns addObject:clip[@"sourceIn"]];
+        [self.clipSourceDurations addObject:clip[@"sourceDuration"]];
+        cursor+= [clip[@"width"] doubleValue];
+    }
+    if(self.selectedClip) {
+        NSURL *selectedURL=self.selectedClip[@"url"];
+        NSUInteger index=[self.timelineItems indexOfObject:selectedURL];
+        if(index!=NSNotFound) self.selectedClip=[@{@"url":selectedURL,@"index":@(index)} mutableCopy];
+    }
+    [self rebuildTimeline];
+}
 - (void)splitSelectedClip:(id)sender {
     (void)sender;
     if(!self.selectedClip){ NSBeep(); return; }
@@ -501,6 +534,10 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
                         weakClip.frame=NSMakeRect(snapped,3,width,23);
                     }
                     weakSelf.clipWidths[i]=@(width);
+                };
+                clip.onFinish = ^{
+                    if(weakSelf.selectedClip) weakSelf.selectedClip[@"index"]=@(i);
+                    [weakSelf normalizeMagneticStoryline];
                 };
                 clip.wantsLayer = YES;
                 clip.layer.cornerRadius = 3;
