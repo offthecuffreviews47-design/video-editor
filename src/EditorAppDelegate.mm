@@ -74,7 +74,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @end
 @implementation NFXClipView
 - (instancetype)initWithFrame:(NSRect)frame {
-    if ((self = [super initWithFrame:frame])) [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+    if ((self = [super initWithFrame:frame])) { }
     return self;
 }
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender { (void)sender; return NSDragOperationCopy; }
@@ -425,15 +425,13 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     if(!self.selectedClip) return;
     NSUInteger idx=[self.selectedClip[@"index"] unsignedIntegerValue];
     if(idx>=self.timelineItems.count) return;
-    CGFloat start=self.clipOffsets[idx].doubleValue, removed=self.clipWidths[idx].doubleValue;
     [self.timelineItems removeObjectAtIndex:idx];
     [self.clipWidths removeObjectAtIndex:idx];
     [self.clipOffsets removeObjectAtIndex:idx];
     [self.clipSourceIns removeObjectAtIndex:idx];
     [self.clipSourceDurations removeObjectAtIndex:idx];
-    for(NSUInteger j=0;j<self.clipOffsets.count;j++) if(self.clipOffsets[j].doubleValue>=start+removed-0.5) self.clipOffsets[j]=@(MAX(0,self.clipOffsets[j].doubleValue-removed-4));
     self.selectedClip=nil;
-    [self rebuildTimeline];
+    [self normalizeMagneticStoryline];
 }
 
 - (void)changeFrameRate:(id)sender {
@@ -552,7 +550,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             }
             weakSelf.clipWidths[i]=@(width);
             weakClip.frame=NSMakeRect(x,3,width,23);
-            if(edge<0) weakSelf.clipOffsets[i]=@(x);
+            if(edge!=1) weakSelf.clipOffsets[i]=@(x);
         };
         clip.onFinish=^{ weakSelf.selectedClip=[@{@ "url":url,@"index":@(i)} mutableCopy]; [weakSelf normalizeMagneticStoryline]; };
         clip.wantsLayer=YES;
