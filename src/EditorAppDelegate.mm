@@ -13,6 +13,28 @@
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)s { NSArray *u=[s.draggingPasteboard readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}]; if(u.count && self.dropHandler) self.dropHandler(u); return u.count>0; }
 @end
 
+@interface NFXMediaItemButton : NSButton <NSDraggingSource>
+@property(nonatomic,strong) NSURL *mediaURL;
+@end
+@implementation NFXMediaItemButton
+- (void)mouseDragged:(NSEvent *)event {
+    if (!self.mediaURL) return;
+    NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:self.mediaURL];
+    NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(180, 28)];
+    [image lockFocus];
+    [[NSColor colorWithCalibratedWhite:0.16 alpha:1] setFill];
+    NSRectFill(NSMakeRect(0, 0, 180, 28));
+    NSDictionary *attrs = @{NSFontAttributeName:[NSFont systemFontOfSize:10], NSForegroundColorAttributeName:[NSColor whiteColor]};
+    [self.title drawInRect:NSMakeRect(7, 6, 166, 16) withAttributes:attrs];
+    [image unlockFocus];
+    [item setDraggingFrame:NSMakeRect(0, 0, 180, 28) contents:image];
+    [self beginDraggingSessionWithItems:@[item] event:event source:self];
+}
+- (NSDragOperation)draggingSession:(NSDraggingSession *)session sourceOperationMaskForDraggingContext:(NSDraggingContext)context {
+    (void)session; (void)context; return NSDragOperationCopy;
+}
+@end
+
 static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     return [NSColor colorWithCalibratedRed:r green:g blue:b alpha:1.0];
 }
@@ -291,7 +313,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     for (NSInteger i = 0; i < (NSInteger)self.mediaItems.count; i++) {
         NSURL *url = self.mediaItems[i];
         y -= 34;
-        NSButton *item = [NSButton buttonWithTitle:url.lastPathComponent target:self action:@selector(selectMedia:)];
+        NFXMediaItemButton *item = [NFXMediaItemButton buttonWithTitle:url.lastPathComponent target:self action:@selector(selectMedia:)];
+        item.mediaURL = url;
         item.tag = i;
         item.alignment = NSTextAlignmentLeft;
         item.bezelStyle = NSBezelStyleInline;
