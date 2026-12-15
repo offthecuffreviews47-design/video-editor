@@ -17,7 +17,19 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     return [NSColor colorWithCalibratedRed:r green:g blue:b alpha:1.0];
 }
 
-@interface EditorAppDelegate ()
+
+@interface NFXClipView : NSView
+@property(nonatomic,copy) void (^onSelect)(void);
+@property(nonatomic,copy) void (^onChange)(CGFloat,CGFloat);
+@property(nonatomic) CGFloat downX,initialX,initialWidth;
+@property(nonatomic) BOOL trim;
+@end
+@implementation NFXClipView
+- (void)drawRect:(NSRect)r { (void)r; [[NSColor colorWithCalibratedRed:.30 green:.23 blue:.45 alpha:1] setFill]; [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:4 yRadius:4] fill]; }
+- (void)mouseDown:(NSEvent *)e { if(self.onSelect)self.onSelect(); self.downX=e.locationInWindow.x; self.initialX=self.frame.origin.x; self.initialWidth=self.frame.size.width; CGFloat local=[self convertPoint:e.locationInWindow fromView:nil].x; self.trim=(self.initialWidth-local)<12; }
+- (void)mouseDragged:(NSEvent *)e { CGFloat dx=e.locationInWindow.x-self.downX; CGFloat x=self.trim?self.initialX:MAX(0,self.initialX+dx); CGFloat w=self.trim?MAX(40,self.initialWidth+dx):self.initialWidth; if(self.onChange)self.onChange(x,w); }
+@end
+\n@interface EditorAppDelegate ()
 @property(nonatomic, strong) NSWindow *window;
 @property(nonatomic, strong) NSView *rootView;
 @property(nonatomic, strong) NSView *workspace;
@@ -190,7 +202,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [am addItemWithTitle:@"Quit NOCTURNE Video" action:@selector(terminate:) keyEquivalent:@"q"];
     app.submenu=am; [main addItem:app];
     NSMenuItem *file=[[NSMenuItem alloc] initWithTitle:@"File" action:nil keyEquivalent:@""]; NSMenu *fm=[[NSMenu alloc] initWithTitle:@"File"];
-    NSMenuItem *imp=[[NSMenuItem alloc] initWithTitle:@"Import Media…" action:@selector(importMedia:) keyEquivalent:@"i"]; imp.keyEquivalentModifierMask=NSEventModifierFlagCommand; imp.target=self; [fm addItem:imp]; file.submenu=fm; [main addItem:file];
+    NSMenuItem *imp=[[NSMenuItem alloc] initWithTitle:@"Import Media…" action:@selector(importMedia:) keyEquivalent:@"i"]; imp.keyEquivalentModifierMask=NSEventModifierFlagCommand; imp.target=self; [fm addItem:imp]; [fm addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"]; file.submenu=fm; [main addItem:file];
     NSMenuItem *edit=[[NSMenuItem alloc] initWithTitle:@"Edit" action:nil keyEquivalent:@""]; NSMenu *em=[[NSMenu alloc] initWithTitle:@"Edit"];
     NSMenuItem *sp=[[NSMenuItem alloc] initWithTitle:@"Split Selected Clip" action:@selector(splitSelectedClip:) keyEquivalent:@"b"]; sp.keyEquivalentModifierMask=NSEventModifierFlagCommand; sp.target=self; [em addItem:sp];
     NSMenuItem *del=[[NSMenuItem alloc] initWithTitle:@"Delete Selected Clip" action:@selector(deleteSelectedClip:) keyEquivalent:@""]; del.target=self; [em addItem:del]; edit.submenu=em; [main addItem:edit]; NSApp.mainMenu=main;
@@ -198,7 +210,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 - (void)addMediaURLs:(NSArray<NSURL *> *)urls { for(NSURL *u in urls) if(![self.mediaItems containsObject:u]) [self.mediaItems addObject:u]; [self rebuildMediaLibrary]; self.projectStatus.stringValue=[NSString stringWithFormat:@"%lu media item(s) imported",(unsigned long)self.mediaItems.count]; }
 - (void)appendURLToTimeline:(NSURL *)url { if(!url)return; if(![self.timelineItems containsObject:url]) [self.timelineItems addObject:url]; self.selectedMediaURL=url; [self rebuildTimeline]; self.projectStatus.stringValue=[NSString stringWithFormat:@"%lu clip(s) on timeline",(unsigned long)self.timelineItems.count]; }
 - (void)splitSelectedClip:(id)sender { (void)sender; if(!self.selectedClip){ NSBeep(); return; } NSUInteger i=[self.timelineItems indexOfObject:self.selectedClip[@"url"]]; if(i==NSNotFound)return; NSURL *url=self.selectedClip[@"url"]; [self.timelineItems insertObject:url atIndex:i+1]; self.selectedClip=nil; [self rebuildTimeline]; }
-- (void)deleteSelectedClip:(id)sender { (void)sender; if(!self.selectedClip)return; [self.timelineItems removeObject:self.selectedClip[@"url"]]; self.selectedClip=nil; [self rebuildTimeline]; }
+- (void)deleteSelectedClip:(id)sender { (void)sender; if(!self.selectedClip)return; NSUInteger idx=[self.selectedClip[@"index"] unsignedIntegerValue]; if(idx<self.timelineItems.count) [self.timelineItems removeObjectAtIndex:idx]; self.selectedClip=nil; [self rebuildTimeline]; }
 \n- (void)changeFrameRate:(id)sender {
     (void)sender;
     NSString *value = self.frameRatePopup.titleOfSelectedItem;
@@ -287,7 +299,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         if (row == 1 || row == 2) {
             for (NSInteger i = 0; i < (NSInteger)self.timelineItems.count; i++) {
                 NSURL *url = self.timelineItems[i];
-                NSView *clip = [self panel:NSMakeRect(4 + i * 174, 3, 166, 23) color:(row == 1 ? EditorColor(0.24, 0.20, 0.36) : EditorColor(0.16, 0.29, 0.32))];\n                clip.wantsLayer = YES;
+                NFXClipView *clip = [[NFXClipView alloc] initWithFrame:NSMakeRect(4 + i * 174, 3, 166, 23)];\n                __weak NFXClipView *weakClip = clip;\n                clip.onSelect = ^{ weakSelf.selectedClip = [@{@"url": url, @"index": @(i)} mutableCopy]; weakSelf.projectStatus.stringValue = url.lastPathComponent; };\n                clip.onChange = ^(CGFloat x, CGFloat width) { weakClip.frame = NSMakeRect(x, 3, width, 23); };\n                clip.wantsLayer = YES;
                 clip.layer.cornerRadius = 3;
                 [lane addSubview:clip];
                 NSTextField *name = [self text:url.lastPathComponent size:9 color:EditorColor(0.94, 0.93, 0.97)];
