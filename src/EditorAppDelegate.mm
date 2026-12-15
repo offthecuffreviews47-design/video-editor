@@ -533,7 +533,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         NSURL *url=self.timelineItems[i];
         NFXClipView *clip=[[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue,3,self.clipWidths[i].doubleValue,23)];
         __weak NFXClipView *weakClip=clip;
-        clip.onSelect=^{ weakSelf.selectedClip=[@{@ "url":url,@"index":@(i)} mutableCopy]; weakSelf.projectStatus.stringValue=[NSString stringWithFormat:@"Selected clip: %@",url.lastPathComponent]; };
+        clip.onSelect=^{ weakSelf.selectedClip=[@{@"url":url,@"index":@(i)} mutableCopy]; weakSelf.projectStatus.stringValue=[NSString stringWithFormat:@"Selected clip: %@",url.lastPathComponent]; };
         clip.onChange=^(CGFloat x,CGFloat width,CGFloat dx,NSInteger edge) {
             if(edge<0) {
                 double delta=dx/weakSelf.timelinePixelsPerSecond;
@@ -552,7 +552,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             weakClip.frame=NSMakeRect(x,3,width,23);
             if(edge!=1) weakSelf.clipOffsets[i]=@(x);
         };
-        clip.onFinish=^{ weakSelf.selectedClip=[@{@ "url":url,@"index":@(i)} mutableCopy]; [weakSelf normalizeMagneticStoryline]; };
+        clip.onFinish=^{ weakSelf.selectedClip=[@{@"url":url,@"index":@(i)} mutableCopy]; [weakSelf normalizeMagneticStoryline]; };
         clip.wantsLayer=YES;
         clip.layer.cornerRadius=3;
         clip.displayTitle=url.lastPathComponent;
