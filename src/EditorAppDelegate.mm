@@ -113,6 +113,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic, strong) NSView *browser;
 @property(nonatomic, strong) NSView *timeline;
 @property(nonatomic, strong) NSView *timelineTracks;
+@property(nonatomic, strong) NSScrollView *timelineScrollView;
 @property(nonatomic, strong) AVPlayerView *playerView;
 @property(nonatomic, strong) AVPlayer *player;
 @property(nonatomic, strong) AudioMixerView *mixerView;
@@ -290,14 +291,14 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     fpsReadout.frame = NSMakeRect(18, 194, 480, 16);
     fpsReadout.tag = 901;
     [self.timeline addSubview:fpsReadout];
-    NSScrollView *timelineScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(12, 8, width - 24, 178)];
-    timelineScroll.autoresizingMask = NSViewWidthSizable;
-    timelineScroll.hasHorizontalScroller = YES;
-    timelineScroll.hasVerticalScroller = YES;
+    self.timelineScrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(12, 8, width - 24, 178)];
+    self.timelineScrollView.autoresizingMask = NSViewWidthSizable;
+    self.timelineScrollView.hasHorizontalScroller = YES;
+    self.timelineScrollView.hasVerticalScroller = YES;
     self.clipList = [[NFXDropView alloc] initWithFrame:NSMakeRect(0, 0, width - 42, 170)];
     ((NFXDropView *)self.clipList).dropHandler = ^(NSArray<NSURL *> *urls) { [weakSelf addMediaURLs:urls]; for (NSURL *u in urls) [weakSelf appendURLToTimeline:u]; };
-    timelineScroll.documentView = self.clipList;
-    [self.timeline addSubview:timelineScroll];
+    self.timelineScrollView.documentView = self.clipList;
+    [self.timeline addSubview:self.timelineScrollView];
     [self rebuildTimeline];
     [self showEditor:nil];
 }
@@ -559,6 +560,16 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         }
     }
     self.clipList.frame = NSMakeRect(0, 0, contentWidth, contentHeight);
+
+    // Keep the primary storyline row fully inside the visible portion of the
+    // timeline when the six track lanes exceed the scroll view's height.
+    if (self.timelineScrollView) {
+        NSPoint origin = self.timelineScrollView.contentView.bounds.origin;
+        CGFloat visibleHeight = self.timelineScrollView.contentView.bounds.size.height;
+        origin.y = MAX(0, contentHeight - visibleHeight);
+        [self.timelineScrollView.contentView scrollToPoint:origin];
+        [self.timelineScrollView reflectScrolledClipView:self.timelineScrollView.contentView];
+    }
 }
 
 - (void)selectTimelineClip:(NSButton *)sender { if(sender.tag>=0 && sender.tag<(NSInteger)self.timelineItems.count) { self.selectedClip=[@{@"url":self.timelineItems[sender.tag]} mutableCopy]; self.projectStatus.stringValue=[self.timelineItems[sender.tag] lastPathComponent]; } }
