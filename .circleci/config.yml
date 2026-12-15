@@ -9,6 +9,15 @@ jobs:
       - checkout
 
       - run:
+          name: Install CMake
+          command: |
+            set -e
+            if ! command -v cmake >/dev/null 2>&1; then
+              brew install cmake
+            fi
+            cmake --version
+
+      - run:
           name: Check build tools
           command: |
             set -e
