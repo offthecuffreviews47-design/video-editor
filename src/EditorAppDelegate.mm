@@ -10,7 +10,9 @@
 @end
 @implementation NFXDropView
 - (instancetype)initWithFrame:(NSRect)r { if ((self=[super initWithFrame:r])) [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]]; return self; }
-- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)s { return NSDragOperationCopy; }
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)s { NSArray *u=[s.draggingPasteboard readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}]; return u.count ? NSDragOperationCopy : NSDragOperationNone; }
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)s { return [self draggingEntered:s]; }
+- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)s { return [self draggingEntered:s] != NSDragOperationNone; }
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)s { NSArray *u=[s.draggingPasteboard readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}]; if(u.count) { NSPoint p=[self convertPoint:s.draggingLocation fromView:nil]; dispatch_async(dispatch_get_main_queue(), ^{ if(self.dropLocationHandler) self.dropLocationHandler(u,p); else if(self.dropHandler) self.dropHandler(u); }); } return u.count>0; }
 @end
 
@@ -346,9 +348,11 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     if(!url || !isfinite(seconds) || seconds<=0) return;
     index=MIN(index,self.timelineItems.count);
     CGFloat width=MAX(48.0,seconds*self.timelinePixelsPerSecond);
+    CGFloat start=4.0;
+    if(index>0) start=self.clipOffsets[index-1].doubleValue+self.clipWidths[index-1].doubleValue;
     [self.timelineItems insertObject:url atIndex:index];
     [self.clipWidths insertObject:@(width) atIndex:index];
-    [self.clipOffsets insertObject:@0 atIndex:index];
+    [self.clipOffsets insertObject:@(start) atIndex:index];
     [self.clipSourceIns insertObject:@0 atIndex:index];
     [self.clipSourceDurations insertObject:@(seconds) atIndex:index];
     self.selectedMediaURL=url;
@@ -373,24 +377,13 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 }
 - (void)normalizeMagneticStoryline {
     NSUInteger count=self.timelineItems.count;
-    if(count==0) return;
-    NSMutableArray<NSDictionary *> *ordered=[NSMutableArray arrayWithCapacity:count];
+    if(count==0) { [self rebuildTimeline]; return; }
+    CGFloat cursor=4.0;
     for(NSUInteger i=0;i<count;i++) {
-        [ordered addObject:@{@"url":self.timelineItems[i],@"width":self.clipWidths[i],@"offset":self.clipOffsets[i],@"sourceIn":self.clipSourceIns[i],@"sourceDuration":self.clipSourceDurations[i]}];
-    }
-    [ordered sortUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b) {
-        return [a[@"offset"] compare:b[@"offset"]];
-    }];
-    [self.timelineItems removeAllObjects]; [self.clipWidths removeAllObjects]; [self.clipOffsets removeAllObjects];
-    [self.clipSourceIns removeAllObjects]; [self.clipSourceDurations removeAllObjects];
-    CGFloat cursor=4;
-    for(NSDictionary *clip in ordered) {
-        [self.timelineItems addObject:clip[@"url"]];
-        [self.clipWidths addObject:clip[@"width"]];
-        [self.clipOffsets addObject:@(cursor)];
-        [self.clipSourceIns addObject:clip[@"sourceIn"]];
-        [self.clipSourceDurations addObject:clip[@"sourceDuration"]];
-        cursor+= [clip[@"width"] doubleValue];
+        CGFloat width=MAX(12.0,self.clipWidths[i].doubleValue);
+        self.clipWidths[i]=@(width);
+        self.clipOffsets[i]=@(cursor);
+        cursor+=width;
     }
     if(self.selectedClip) {
         NSURL *selectedURL=self.selectedClip[@"url"];
