@@ -13,22 +13,43 @@
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)s { NSArray *u=[s.draggingPasteboard readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}]; if(u.count && self.dropHandler) self.dropHandler(u); return u.count>0; }
 @end
 
-@interface NFXMediaItemButton : NSButton <NSDraggingSource>
+@interface NFXMediaDragView : NSView <NSDraggingSource>
 @property(nonatomic,strong) NSURL *mediaURL;
+@property(nonatomic,copy) NSString *displayTitle;
+@property(nonatomic,copy) void (^onSelect)(void);
+@property(nonatomic) NSPoint mouseDownPoint;
+@property(nonatomic) BOOL dragStarted;
 @end
-@implementation NFXMediaItemButton
+@implementation NFXMediaDragView
+- (instancetype)initWithFrame:(NSRect)frame {
+    if ((self=[super initWithFrame:frame])) {
+        self.wantsLayer=YES;
+        self.layer.backgroundColor=[NSColor colorWithCalibratedWhite:0.12 alpha:1].CGColor;
+        self.layer.cornerRadius=3;
+    }
+    return self;
+}
+- (void)drawRect:(NSRect)dirtyRect {
+    (void)dirtyRect;
+    NSDictionary *attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:10],NSForegroundColorAttributeName:[NSColor colorWithCalibratedWhite:0.9 alpha:1]};
+    [self.displayTitle ?: @"" drawInRect:NSMakeRect(7,5, self.bounds.size.width-14, self.bounds.size.height-10) withAttributes:attrs];
+}
+- (void)mouseDown:(NSEvent *)event {
+    self.mouseDownPoint=[self convertPoint:event.locationInWindow fromView:nil];
+    self.dragStarted=NO;
+}
 - (void)mouseDragged:(NSEvent *)event {
-    if (!self.mediaURL) return;
-    NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:self.mediaURL];
-    NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(180, 28)];
-    [image lockFocus];
-    [[NSColor colorWithCalibratedWhite:0.16 alpha:1] setFill];
-    NSRectFill(NSMakeRect(0, 0, 180, 28));
-    NSDictionary *attrs = @{NSFontAttributeName:[NSFont systemFontOfSize:10], NSForegroundColorAttributeName:[NSColor whiteColor]};
-    [self.title drawInRect:NSMakeRect(7, 6, 166, 16) withAttributes:attrs];
-    [image unlockFocus];
-    [item setDraggingFrame:NSMakeRect(0, 0, 180, 28) contents:image];
+    if (self.dragStarted || !self.mediaURL) return;
+    NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    if (hypot(p.x-self.mouseDownPoint.x,p.y-self.mouseDownPoint.y)<4) return;
+    self.dragStarted=YES;
+    NSDraggingItem *item=[[NSDraggingItem alloc] initWithPasteboardWriter:self.mediaURL];
+    [item setDraggingFrame:NSMakeRect(0,0,MAX(160,self.bounds.size.width),self.bounds.size.height) contents:self];
     [self beginDraggingSessionWithItems:@[item] event:event source:self];
+}
+- (void)mouseUp:(NSEvent *)event {
+    (void)event;
+    if (!self.dragStarted && self.onSelect) self.onSelect();
 }
 - (NSDragOperation)draggingSession:(NSDraggingSession *)session sourceOperationMaskForDraggingContext:(NSDraggingContext)context {
     (void)session; (void)context; return NSDragOperationCopy;
@@ -106,7 +127,10 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.window.backgroundColor = EditorColor(0.055, 0.058, 0.068);
     self.rootView = [[NFXDropView alloc] initWithFrame:frame];
     __weak typeof(self) weakSelf = self;
-    ((NFXDropView *)self.rootView).dropHandler = ^(NSArray<NSURL *> *urls) { [weakSelf addMediaURLs:urls]; };
+    ((NFXDropView *)self.rootView).dropHandler = ^(NSArray<NSURL *> *urls) {
+        [weakSelf addMediaURLs:urls];
+        for (NSURL *url in urls) [weakSelf appendURLToTimeline:url];
+    };
     self.rootView.wantsLayer = YES;
     self.rootView.layer.backgroundColor = EditorColor(0.055, 0.058, 0.068).CGColor;
     self.rootView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
@@ -302,6 +326,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     if (panel.URLs.count) {
         self.selectedMediaURL = panel.URLs.firstObject;
         [self playMediaURL:self.selectedMediaURL];
+        // Make imported media immediately usable on the primary storyline.
+        for (NSURL *url in panel.URLs) [self appendURLToTimeline:url];
     }
     [self rebuildMediaLibrary];
     self.projectStatus.stringValue = [NSString stringWithFormat:@"%lu media item(s) imported", (unsigned long)self.mediaItems.count];
@@ -313,12 +339,11 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     for (NSInteger i = 0; i < (NSInteger)self.mediaItems.count; i++) {
         NSURL *url = self.mediaItems[i];
         y -= 34;
-        NFXMediaItemButton *item = [NFXMediaItemButton buttonWithTitle:url.lastPathComponent target:self action:@selector(selectMedia:)];
+        NFXMediaDragView *item = [[NFXMediaDragView alloc] initWithFrame:NSMakeRect(2, y, 204, 30)];
         item.mediaURL = url;
-        item.tag = i;
-        item.alignment = NSTextAlignmentLeft;
-        item.bezelStyle = NSBezelStyleInline;
-        item.frame = NSMakeRect(2, y, 204, 30);
+        item.displayTitle = url.lastPathComponent;
+        item.toolTip = url.path;
+        item.onSelect = ^{ self.selectedMediaURL=url; self.projectStatus.stringValue=[NSString stringWithFormat:@"Selected: %@",url.lastPathComponent]; [self playMediaURL:url]; };
         [self.mediaList addSubview:item];
     }
     self.mediaList.frame = NSMakeRect(0, 0, 208, MAX(34, (CGFloat)self.mediaItems.count * 34));
