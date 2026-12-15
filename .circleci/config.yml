@@ -1,0 +1,43 @@
+version: 2.1
+
+jobs:
+  build:
+    macos:
+      xcode: "16.2"
+    resource_class: m2pro.medium
+    steps:
+      - checkout
+
+      - run:
+          name: Check build tools
+          command: |
+            set -e
+            xcodebuild -version
+            xcrun --sdk macosx --show-sdk-version
+            if command -v cmake >/dev/null 2>&1; then
+              cmake --version
+            else
+              echo "CMake is not installed on this runner."
+            fi
+
+      - run:
+          name: Build project when a CMake project is present
+          command: |
+            set -e
+            if [ -f CMakeLists.txt ]; then
+              cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+              cmake --build build --config Release --parallel
+            else
+              echo "No CMakeLists.txt found yet. The CircleCI macOS runner is connected and ready."
+              echo "Add the project source/build files, then update this job with the project's build command."
+            fi
+
+      - store_artifacts:
+          path: build
+          destination: build
+          when: always
+
+workflows:
+  build-on-push:
+    jobs:
+      - build
