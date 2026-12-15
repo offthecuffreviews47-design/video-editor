@@ -143,7 +143,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [self.rootView addSubview:self.workspace];
     self.playerView = [[AVPlayerView alloc] initWithFrame:self.workspace.bounds];
     self.playerView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    self.playerView.controlsStyle = AVPlayerViewControlsStyle浮ating;
+    self.playerView.controlsStyle = AVPlayerViewControlsStyleFloating;
     self.playerView.videoGravity = AVLayerVideoGravityResizeAspect;
     self.playerView.player = nil;
     [self.workspace addSubview:self.playerView];
