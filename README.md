@@ -13,12 +13,14 @@ A native macOS nonlinear video editor, built in working, testable milestones.
 - Import multiple video, audio, and still-image files into the media library.
 - Select an imported video to open it in the native AVKit viewer and play it.
 - Add imported items to a multi-lane timeline layout.
+- Build and play a sequential AVFoundation composition from timeline media using the selected sequence frame duration; video and audio tracks are assembled asynchronously after media metadata loads.
+- Include a standalone C++20 frame-based timeline core with rational frame rates, clip source ranges, split, trim, move, ripple-delete, duration calculation, and undo/redo history.
 - Choose a project frame-rate setting: 23.976, 24, 25, 29.97, 30, 50, 59.94, or 60 fps.
 - Source files remain at their original media frame rates; project frame rate is a separate sequence setting.
 - Expanded mixer workspace with twelve horizontally scrollable channel strips.
 
 ## Important implementation status
-The current timeline is an early editing interface, not yet a complete NLE engine. Timeline clip blocks are currently a visual representation; trimming, splitting, magnetic clip movement, transitions, and sequence rendering are not implemented yet. The frame-rate selector currently sets the sequence UI setting; frame-accurate composition playback and export at that timebase are still to be implemented. Mixer strips are currently a layout and do not yet process the audio signal. These are explicit next engineering milestones.
+The timeline now has a real AVFoundation sequence-playback path and a separate frame-based editing core. The current UI clip blocks are not yet fully bound to that core: drag-trimming and splitting still need to write source in/out points into the engine model, and the sequence builder currently appends each timeline source in order using its full source duration. Export, project save/relink, magnetic multi-track edits, and signal-processing mixer routing remain in progress. Mixer strips are still presentation-only.
 
 ## Product roadmap
 1. Project document model: save/open projects, media relinking, sequence settings and exact rational frame rates.
