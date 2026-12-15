@@ -489,7 +489,16 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     CGFloat rowHeight = 34;
     NSArray<NSString *> *tracks = @[@"V2  •  Video 2", @"V1  •  Primary Video", @"A1  •  Dialogue", @"A2  •  Music", @"A3  •  Effects", @"A4  •  Ambience"];
     CGFloat contentHeight = tracks.count * rowHeight;
-    CGFloat contentWidth = MAX(self.rootView.bounds.size.width - 42, 760);
+
+    // The scroll view's document must grow with the actual end of the storyline.
+    // Previously it stayed at window width, so clips appended beyond that width
+    // existed in the model but were outside the scrollable document.
+    CGFloat storylineEnd = 0;
+    for (NSUInteger i = 0; i < self.clipOffsets.count && i < self.clipWidths.count; i++) {
+        storylineEnd = MAX(storylineEnd, self.clipOffsets[i].doubleValue + self.clipWidths[i].doubleValue);
+    }
+    CGFloat visibleWidth = MAX(self.rootView.bounds.size.width - 42, 760);
+    CGFloat contentWidth = MAX(visibleWidth, storylineEnd + 180);
     for (NSInteger row = 0; row < (NSInteger)tracks.count; row++) {
         CGFloat y = contentHeight - (row + 1) * rowHeight;
         NSTextField *label = [self text:tracks[row] size:9 color:EditorColor(0.66, 0.69, 0.76)];
