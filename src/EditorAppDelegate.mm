@@ -100,6 +100,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 }
 
 - (void)buildInterface {
+    __weak typeof(self) weakSelf = self;
     CGFloat width = self.rootView.bounds.size.width;
     CGFloat height = self.rootView.bounds.size.height;
     NSView *header = [self panel:NSMakeRect(0, height - 54, width, 54) color:EditorColor(0.09, 0.095, 0.11)];
@@ -290,6 +291,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 }
 
 - (void)rebuildTimeline {
+    __weak typeof(self) weakSelf = self;
     for (NSView *view in self.clipList.subviews) [view removeFromSuperview];
     CGFloat rowHeight = 34;
     NSArray<NSString *> *tracks = @[@"V2  •  Video 2", @"V1  •  Primary Video", @"A1  •  Dialogue", @"A2  •  Music", @"A3  •  Effects", @"A4  •  Ambience"];
