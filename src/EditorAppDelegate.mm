@@ -190,8 +190,11 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     timelineTitle.frame = NSMakeRect(18, 222, 180, 18);
     [self.timeline addSubview:timelineTitle];
     NSButton *appendButton = [NSButton buttonWithTitle:@"ADD SELECTED MEDIA" target:self action:@selector(addSelectedToTimeline:)];
-    appendButton.frame = NSMakeRect(190, 216, 235, 28);
+    appendButton.frame = NSMakeRect(190, 216, 190, 28);
     [self.timeline addSubview:appendButton];
+    NSButton *playSequenceButton = [NSButton buttonWithTitle:@"PLAY TIMELINE" target:self action:@selector(playSequence:)];
+    playSequenceButton.frame = NSMakeRect(388, 216, 130, 28);
+    [self.timeline addSubview:playSequenceButton];
     NSTextField *fpsReadout = [self text:@"Sequence: 30 fps  •  Mixed source frame rates supported" size:10 color:EditorColor(0.53, 0.58, 0.66)];
     fpsReadout.frame = NSMakeRect(18, 194, 480, 16);
     fpsReadout.tag = 901;
@@ -327,6 +330,71 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 
 - (void)selectTimelineClip:(NSButton *)sender { if(sender.tag>=0 && sender.tag<(NSInteger)self.timelineItems.count) { self.selectedClip=[@{@"url":self.timelineItems[sender.tag]} mutableCopy]; self.projectStatus.stringValue=[self.timelineItems[sender.tag] lastPathComponent]; } }
 
+- (void)playSequence:(id)sender {
+    (void)sender;
+    if (self.timelineItems.count == 0) { NSBeep(); return; }
+    NSArray<NSURL *> *sources = [self.timelineItems copy];
+    NSString *fpsTitle = self.frameRatePopup.titleOfSelectedItem ?: @"30";
+    int32_t fpsNumerator = 30, fpsDenominator = 1;
+    if ([fpsTitle isEqualToString:@"23.976"]) { fpsNumerator = 24000; fpsDenominator = 1001; }
+    else if ([fpsTitle isEqualToString:@"29.97"]) { fpsNumerator = 30000; fpsDenominator = 1001; }
+    else { fpsNumerator = (int32_t)llround(fpsTitle.doubleValue); }
+    self.projectStatus.stringValue = @"Preparing real-time sequence playback…";
+    NSMutableArray<AVURLAsset *> *assets = [NSMutableArray arrayWithCapacity:sources.count];
+    for (NSURL *url in sources) [assets addObject:[AVURLAsset URLAssetWithURL:url options:@{AVURLAssetPreferPreciseDurationAndTimingKey:@YES}]];
+    dispatch_group_t group = dispatch_group_create();
+    for (AVURLAsset *asset in assets) {
+        dispatch_group_enter(group);
+        [asset loadValuesAsynchronouslyForKeys:@[@"tracks", @"duration"] completionHandler:^{ dispatch_group_leave(group); }];
+    }
+    dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+        AVMutableComposition *composition = [AVMutableComposition composition];
+        AVMutableCompositionTrack *video = [composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+        AVMutableCompositionTrack *audio = [composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
+        CMTime cursor = kCMTimeZero;
+        CGSize renderSize = CGSizeMake(1920, 1080);
+        BOOL insertedVideo = NO;
+        for (AVURLAsset *asset in assets) {
+            NSError *error = nil;
+            if ([asset statusOfValueForKey:@"tracks" error:&error] != AVKeyValueStatusLoaded ||
+                [asset statusOfValueForKey:@"duration" error:&error] != AVKeyValueStatusLoaded) continue;
+            CMTime duration = asset.duration;
+            if (!CMTIME_IS_NUMERIC(duration) || CMTimeCompare(duration, kCMTimeZero) <= 0) continue;
+            AVAssetTrack *sourceVideo = [[asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
+            AVAssetTrack *sourceAudio = [[asset tracksWithMediaType:AVMediaTypeAudio] firstObject];
+            if (sourceVideo && video) {
+                if (!insertedVideo && sourceVideo.naturalSize.width > 0 && sourceVideo.naturalSize.height > 0) {
+                    renderSize = CGSizeMake(fabs(sourceVideo.naturalSize.width), fabs(sourceVideo.naturalSize.height));
+                    insertedVideo = YES;
+                }
+                [video insertTimeRange:CMTimeRangeMake(kCMTimeZero, duration) ofTrack:sourceVideo atTime:cursor error:&error];
+            }
+            if (sourceAudio && audio) {
+                NSError *audioError = nil;
+                [audio insertTimeRange:CMTimeRangeMake(kCMTimeZero, duration) ofTrack:sourceAudio atTime:cursor error:&audioError];
+            }
+            cursor = CMTimeAdd(cursor, duration);
+        }
+        if (CMTIME_IS_INVALID(cursor) || CMTimeCompare(cursor, kCMTimeZero) <= 0) {
+            self.projectStatus.stringValue = @"No playable video or audio clips found";
+            NSBeep();
+            return;
+        }
+        AVMutableVideoComposition *videoComposition = [AVMutableVideoComposition videoComposition];
+        videoComposition.renderSize = renderSize;
+        videoComposition.frameDuration = CMTimeMake(fpsDenominator, fpsNumerator);
+        AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:composition];
+        if (insertedVideo) item.videoComposition = videoComposition;
+        self.player = [AVPlayer playerWithPlayerItem:item];
+        self.playerView.player = self.player;
+        self.playerView.hidden = NO;
+        self.mixerVisible = NO;
+        [self.mixerView removeFromSuperview];
+        self.mixerButton.title = @"AUDIO MIXER";
+        [self.player play];
+        self.projectStatus.stringValue = [NSString stringWithFormat:@"Sequence playing • %@ fps • %lu clips", fpsTitle, (unsigned long)sources.count];
+    });
+}
 - (void)togglePlayback:(id)sender { (void)sender; if(self.player.rate>0) [self.player pause]; else [self.player play]; }
 
 - (void)showEditor:(id)sender {
