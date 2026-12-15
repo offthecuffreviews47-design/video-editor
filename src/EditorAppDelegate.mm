@@ -383,6 +383,13 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         AVMutableVideoComposition *videoComposition = [AVMutableVideoComposition videoComposition];
         videoComposition.renderSize = renderSize;
         videoComposition.frameDuration = CMTimeMake(fpsDenominator, fpsNumerator);
+        if (insertedVideo && video) {
+            AVMutableVideoCompositionInstruction *instruction = [AVMutableVideoCompositionInstruction videoCompositionInstruction];
+            instruction.timeRange = CMTimeRangeMake(kCMTimeZero, cursor);
+            AVMutableVideoCompositionLayerInstruction *layer = [AVMutableVideoCompositionLayerInstruction videoCompositionLayerInstructionWithAssetTrack:video];
+            instruction.layerInstructions = @[layer];
+            videoComposition.instructions = @[instruction];
+        }
         AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:composition];
         if (insertedVideo) item.videoComposition = videoComposition;
         self.player = [AVPlayer playerWithPlayerItem:item];
