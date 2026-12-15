@@ -1,5 +1,7 @@
 #import "EditorAppDelegate.h"
 #import "AudioMixerView.h"
+#import <AVKit/AVKit.h>
+#import <AVFoundation/AVFoundation.h>
 
 static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     return [NSColor colorWithCalibratedRed:r green:g blue:b alpha:1.0];
@@ -9,16 +11,30 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic, strong) NSWindow *window;
 @property(nonatomic, strong) NSView *rootView;
 @property(nonatomic, strong) NSView *workspace;
-@property(nonatomic, strong) NSView *viewerView;
+@property(nonatomic, strong) NSView *browser;
+@property(nonatomic, strong) NSView *timeline;
+@property(nonatomic, strong) NSView *timelineTracks;
+@property(nonatomic, strong) AVPlayerView *playerView;
+@property(nonatomic, strong) AVPlayer *player;
 @property(nonatomic, strong) AudioMixerView *mixerView;
 @property(nonatomic, strong) NSButton *mixerButton;
+@property(nonatomic, strong) NSPopUpButton *frameRatePopup;
+@property(nonatomic, strong) NSTextField *projectStatus;
+@property(nonatomic, strong) NSMutableArray<NSURL *> *mediaItems;
+@property(nonatomic, strong) NSMutableArray<NSURL *> *timelineItems;
+@property(nonatomic, strong) NSView *mediaList;
+@property(nonatomic, strong) NSView *clipList;
 @property(nonatomic) BOOL mixerVisible;
+@property(nonatomic) NSInteger projectFrameRate;
 @end
 
 @implementation EditorAppDelegate
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     (void)notification;
+    self.mediaItems = [NSMutableArray array];
+    self.timelineItems = [NSMutableArray array];
+    self.projectFrameRate = 30;
     NSRect frame = NSMakeRect(0, 0, 1440, 900);
     self.window = [[NSWindow alloc] initWithContentRect:frame
         styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable)
@@ -26,7 +42,6 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.window.title = @"NOCTURNE Video";
     self.window.minSize = NSMakeSize(1050, 680);
     self.window.backgroundColor = EditorColor(0.055, 0.058, 0.068);
-
     self.rootView = [[NSView alloc] initWithFrame:frame];
     self.rootView.wantsLayer = YES;
     self.rootView.layer.backgroundColor = EditorColor(0.055, 0.058, 0.068).CGColor;
@@ -55,87 +70,213 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 - (void)buildInterface {
     CGFloat width = self.rootView.bounds.size.width;
     CGFloat height = self.rootView.bounds.size.height;
-
     NSView *header = [self panel:NSMakeRect(0, height - 54, width, 54) color:EditorColor(0.09, 0.095, 0.11)];
     header.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
     [self.rootView addSubview:header];
 
     NSTextField *brand = [self text:@"NOCTURNE  /  VIDEO" size:14 color:EditorColor(0.90, 0.88, 0.96)];
     brand.font = [NSFont systemFontOfSize:14 weight:NSFontWeightSemibold];
-    brand.frame = NSMakeRect(20, 17, 240, 22);
+    brand.frame = NSMakeRect(18, 17, 220, 22);
     [header addSubview:brand];
+
+    NSButton *importButton = [NSButton buttonWithTitle:@"IMPORT MEDIA" target:self action:@selector(importMedia:)];
+    importButton.frame = NSMakeRect(250, 12, 118, 30);
+    [header addSubview:importButton];
+
+    NSTextField *fpsLabel = [self text:@"PROJECT FPS" size:10 color:EditorColor(0.66, 0.68, 0.74)];
+    fpsLabel.frame = NSMakeRect(390, 17, 82, 18);
+    [header addSubview:fpsLabel];
+    self.frameRatePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(474, 12, 100, 28) pullsDown:NO];
+    [self.frameRatePopup addItemsWithTitles:@[@"23.976", @"24", @"25", @"29.97", @"30", @"50", @"59.94", @"60"]];
+    [self.frameRatePopup selectItemWithTitle:@"30"];
+    self.frameRatePopup.target = self;
+    self.frameRatePopup.action = @selector(changeFrameRate:);
+    [header addSubview:self.frameRatePopup];
 
     NSButton *editButton = [NSButton buttonWithTitle:@"EDIT" target:self action:@selector(showEditor:)];
     editButton.frame = NSMakeRect(width - 230, 13, 82, 28);
     editButton.autoresizingMask = NSViewMinXMargin;
     [header addSubview:editButton];
-
     self.mixerButton = [NSButton buttonWithTitle:@"AUDIO MIXER" target:self action:@selector(toggleMixer:)];
     self.mixerButton.frame = NSMakeRect(width - 140, 13, 120, 28);
     self.mixerButton.autoresizingMask = NSViewMinXMargin;
     [header addSubview:self.mixerButton];
 
-    CGFloat bodyHeight = height - 54 - 238;
-    NSView *browser = [self panel:NSMakeRect(0, 238, 220, bodyHeight) color:EditorColor(0.085, 0.09, 0.105)];
-    browser.autoresizingMask = NSViewHeightSizable | NSViewMaxXMargin;
-    [self.rootView addSubview:browser];
-    NSTextField *browserTitle = [self text:@"LIBRARY" size:11 color:EditorColor(0.70, 0.72, 0.77)];
-    browserTitle.frame = NSMakeRect(16, bodyHeight - 34, 180, 18);
+    CGFloat bodyHeight = height - 54 - 250;
+    self.browser = [self panel:NSMakeRect(0, 250, 240, bodyHeight) color:EditorColor(0.085, 0.09, 0.105)];
+    self.browser.autoresizingMask = NSViewHeightSizable | NSViewMaxXMargin;
+    [self.rootView addSubview:self.browser];
+    NSTextField *browserTitle = [self text:@"MEDIA LIBRARY" size:11 color:EditorColor(0.70, 0.72, 0.77)];
+    browserTitle.frame = NSMakeRect(16, bodyHeight - 32, 200, 18);
     browserTitle.autoresizingMask = NSViewMinYMargin;
-    [browser addSubview:browserTitle];
-    NSTextField *emptyLibrary = [self text:@"Import media to begin" size:11 color:EditorColor(0.45, 0.48, 0.54)];
-    emptyLibrary.frame = NSMakeRect(16, bodyHeight - 62, 180, 18);
-    emptyLibrary.autoresizingMask = NSViewMinYMargin;
-    [browser addSubview:emptyLibrary];
+    [self.browser addSubview:browserTitle];
+    NSButton *addButton = [NSButton buttonWithTitle:@"+ Import files" target:self action:@selector(importMedia:)];
+    addButton.frame = NSMakeRect(14, bodyHeight - 68, 205, 26);
+    addButton.autoresizingMask = NSViewMinYMargin;
+    [self.browser addSubview:addButton];
+    NSScrollView *mediaScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(8, 8, 224, bodyHeight - 84)];
+    mediaScroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    mediaScroll.hasVerticalScroller = YES;
+    self.mediaList = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 208, 10)];
+    mediaScroll.documentView = self.mediaList;
+    [self.browser addSubview:mediaScroll];
 
-    NSView *inspector = [self panel:NSMakeRect(width - 260, 238, 260, bodyHeight) color:EditorColor(0.085, 0.09, 0.105)];
+    NSView *inspector = [self panel:NSMakeRect(width - 250, 250, 250, bodyHeight) color:EditorColor(0.085, 0.09, 0.105)];
     inspector.autoresizingMask = NSViewHeightSizable | NSViewMinXMargin;
     [self.rootView addSubview:inspector];
     NSTextField *inspectorTitle = [self text:@"INSPECTOR" size:11 color:EditorColor(0.70, 0.72, 0.77)];
     inspectorTitle.frame = NSMakeRect(16, bodyHeight - 34, 180, 18);
     inspectorTitle.autoresizingMask = NSViewMinYMargin;
     [inspector addSubview:inspectorTitle];
-    NSTextField *inspectorNote = [self text:@"Select a clip to inspect it" size:11 color:EditorColor(0.45, 0.48, 0.54)];
-    inspectorNote.frame = NSMakeRect(16, bodyHeight - 62, 220, 18);
+    NSTextField *inspectorNote = [self text:@"Select media to preview.\nImported clips appear in the timeline." size:11 color:EditorColor(0.52, 0.55, 0.62)];
+    inspectorNote.frame = NSMakeRect(16, bodyHeight - 82, 215, 42);
     inspectorNote.autoresizingMask = NSViewMinYMargin;
+    inspectorNote.lineBreakMode = NSLineBreakByWordWrapping;
     [inspector addSubview:inspectorNote];
+    self.projectStatus = [self text:@"No media imported" size:10 color:EditorColor(0.48, 0.70, 0.78)];
+    self.projectStatus.frame = NSMakeRect(16, bodyHeight - 112, 215, 18);
+    self.projectStatus.autoresizingMask = NSViewMinYMargin;
+    [inspector addSubview:self.projectStatus];
 
-    self.workspace = [self panel:NSMakeRect(220, 238, width - 480, bodyHeight) color:EditorColor(0.045, 0.048, 0.057)];
+    self.workspace = [self panel:NSMakeRect(240, 250, width - 490, bodyHeight) color:EditorColor(0.035, 0.038, 0.047)];
     self.workspace.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [self.rootView addSubview:self.workspace];
-    [self showEditor:nil];
+    self.playerView = [[AVPlayerView alloc] initWithFrame:self.workspace.bounds];
+    self.playerView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    self.playerView.controlsStyle = AVPlayerViewControlsStyle浮ating;
+    self.playerView.videoGravity = AVLayerVideoGravityResizeAspect;
+    self.playerView.player = nil;
+    [self.workspace addSubview:self.playerView];
 
-    NSView *timeline = [self panel:NSMakeRect(0, 0, width, 238) color:EditorColor(0.075, 0.08, 0.095)];
-    timeline.autoresizingMask = NSViewWidthSizable | NSViewMaxYMargin;
-    [self.rootView addSubview:timeline];
+    self.timeline = [self panel:NSMakeRect(0, 0, width, 250) color:EditorColor(0.075, 0.08, 0.095)];
+    self.timeline.autoresizingMask = NSViewWidthSizable | NSViewMaxYMargin;
+    [self.rootView addSubview:self.timeline];
     NSTextField *timelineTitle = [self text:@"TIMELINE" size:11 color:EditorColor(0.70, 0.72, 0.77)];
-    timelineTitle.frame = NSMakeRect(18, 205, 180, 18);
-    [timeline addSubview:timelineTitle];
-    NSTextField *timelineNote = [self text:@"Magnetic timeline engine — foundation milestone" size:11 color:EditorColor(0.45, 0.48, 0.54)];
-    timelineNote.frame = NSMakeRect(18, 178, 460, 18);
-    [timeline addSubview:timelineNote];
-    NSView *track = [self panel:NSMakeRect(18, 42, width - 36, 112) color:EditorColor(0.105, 0.11, 0.13)];
-    track.autoresizingMask = NSViewWidthSizable;
-    track.layer.cornerRadius = 5;
-    [timeline addSubview:track];
-    NSTextField *trackLabel = [self text:@"PRIMARY STORYLINE" size:10 color:EditorColor(0.55, 0.61, 0.69)];
-    trackLabel.frame = NSMakeRect(12, 78, 200, 18);
-    [track addSubview:trackLabel];
+    timelineTitle.frame = NSMakeRect(18, 222, 180, 18);
+    [self.timeline addSubview:timelineTitle];
+    NSButton *appendButton = [NSButton buttonWithTitle:@"ADD SELECTED MEDIA TO TIMELINE" target:self action:@selector(addSelectedToTimeline:)];
+    appendButton.frame = NSMakeRect(190, 216, 235, 28);
+    [self.timeline addSubview:appendButton];
+    NSTextField *fpsReadout = [self text:@"Sequence: 30 fps  •  Mixed source frame rates supported" size:10 color:EditorColor(0.53, 0.58, 0.66)];
+    fpsReadout.frame = NSMakeRect(18, 194, 480, 16);
+    fpsReadout.tag = 901;
+    [self.timeline addSubview:fpsReadout];
+    NSScrollView *timelineScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(12, 8, width - 24, 178)];
+    timelineScroll.autoresizingMask = NSViewWidthSizable;
+    timelineScroll.hasHorizontalScroller = YES;
+    timelineScroll.hasVerticalScroller = YES;
+    self.clipList = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, width - 42, 170)];
+    timelineScroll.documentView = self.clipList;
+    [self.timeline addSubview:timelineScroll];
+    [self rebuildTimeline];
+    [self showEditor:nil];
+}
+
+- (void)changeFrameRate:(id)sender {
+    (void)sender;
+    NSString *value = self.frameRatePopup.titleOfSelectedItem;
+    self.projectFrameRate = (NSInteger)llround(value.doubleValue);
+    if ([value isEqualToString:@"23.976"]) self.projectFrameRate = 24;
+    if ([value isEqualToString:@"29.97"]) self.projectFrameRate = 30;
+    for (NSView *view in self.timeline.subviews) {
+        if ([view isKindOfClass:[NSTextField class]] && view.tag == 901) {
+            ((NSTextField *)view).stringValue = [NSString stringWithFormat:@"Sequence: %@ fps  •  Source clips retain their original frame rates", value];
+        }
+    }
+}
+
+- (void)importMedia:(id)sender {
+    (void)sender;
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.title = @"Import video and audio media";
+    panel.message = @"Choose video, audio, or image files to add to the media library.";
+    panel.allowsMultipleSelection = YES;
+    panel.canChooseDirectories = NO;
+    panel.canChooseFiles = YES;
+    panel.allowedFileTypes = @[@"mov", @"mp4", @"m4v", @"mkv", @"avi", @"wav", @"aif", @"aiff", @"mp3", @"m4a", @"aac", @"jpg", @"jpeg", @"png", @"tif", @"tiff"];
+    if ([panel runModal] != NSModalResponseOK) return;
+    for (NSURL *url in panel.URLs) {
+        if (![self.mediaItems containsObject:url]) [self.mediaItems addObject:url];
+    }
+    [self rebuildMediaLibrary];
+    self.projectStatus.stringValue = [NSString stringWithFormat:@"%lu media item(s) imported", (unsigned long)self.mediaItems.count];
+}
+
+- (void)rebuildMediaLibrary {
+    for (NSView *view in self.mediaList.subviews) [view removeFromSuperview];
+    CGFloat y = MAX(0, (CGFloat)self.mediaItems.count * 34);
+    for (NSInteger i = 0; i < (NSInteger)self.mediaItems.count; i++) {
+        NSURL *url = self.mediaItems[i];
+        y -= 34;
+        NSButton *item = [NSButton buttonWithTitle:url.lastPathComponent target:self action:@selector(selectMedia:)];
+        item.tag = i;
+        item.alignment = NSTextAlignmentLeft;
+        item.bezelStyle = NSBezelStyleInline;
+        item.frame = NSMakeRect(2, y, 204, 30);
+        [self.mediaList addSubview:item];
+    }
+    self.mediaList.frame = NSMakeRect(0, 0, 208, MAX(34, (CGFloat)self.mediaItems.count * 34));
+}
+
+- (void)selectMedia:(NSButton *)sender {
+    if (sender.tag < 0 || sender.tag >= (NSInteger)self.mediaItems.count) return;
+    NSURL *url = self.mediaItems[sender.tag];
+    [self playMediaURL:url];
+}
+
+- (void)playMediaURL:(NSURL *)url {
+    self.player = [AVPlayer playerWithURL:url];
+    self.playerView.player = self.player;
+    [self.player play];
+}
+
+- (void)addSelectedToTimeline:(id)sender {
+    (void)sender;
+    if (self.mediaItems.count == 0) {
+        NSBeep();
+        return;
+    }
+    for (NSURL *url in self.mediaItems) {
+        if (![self.timelineItems containsObject:url]) [self.timelineItems addObject:url];
+    }
+    [self rebuildTimeline];
+    self.projectStatus.stringValue = [NSString stringWithFormat:@"%lu clip(s) on timeline", (unsigned long)self.timelineItems.count];
+}
+
+- (void)rebuildTimeline {
+    for (NSView *view in self.clipList.subviews) [view removeFromSuperview];
+    CGFloat rowHeight = 34;
+    NSArray<NSString *> *tracks = @[@"V2  •  Video 2", @"V1  •  Primary Video", @"A1  •  Dialogue", @"A2  •  Music", @"A3  •  Effects", @"A4  •  Ambience"];
+    CGFloat contentWidth = MAX(self.rootView.bounds.size.width - 42, 760);
+    for (NSInteger row = 0; row < (NSInteger)tracks.count; row++) {
+        CGFloat y = 170 - (row + 1) * rowHeight;
+        NSTextField *label = [self text:tracks[row] size:9 color:EditorColor(0.66, 0.69, 0.76)];
+        label.frame = NSMakeRect(4, y + 7, 116, 18);
+        [self.clipList addSubview:label];
+        NSView *lane = [self panel:NSMakeRect(124, y + 2, contentWidth - 132, 29) color:EditorColor(0.105, 0.11, 0.13)];
+        lane.layer.cornerRadius = 3;
+        [self.clipList addSubview:lane];
+        if (row == 1 || row == 2) {
+            for (NSInteger i = 0; i < (NSInteger)self.timelineItems.count; i++) {
+                NSURL *url = self.timelineItems[i];
+                NSView *clip = [self panel:NSMakeRect(4 + i * 174, 3, 166, 23) color:(row == 1 ? EditorColor(0.24, 0.20, 0.36) : EditorColor(0.16, 0.29, 0.32))];
+                clip.layer.cornerRadius = 3;
+                [lane addSubview:clip];
+                NSTextField *name = [self text:url.lastPathComponent size:9 color:EditorColor(0.94, 0.93, 0.97)];
+                name.frame = NSMakeRect(5, 3, 156, 17);
+                name.lineBreakMode = NSLineBreakByTruncatingTail;
+                [clip addSubview:name];
+            }
+        }
+    }
+    self.clipList.frame = NSMakeRect(0, 0, contentWidth, 170);
 }
 
 - (void)showEditor:(id)sender {
     (void)sender;
     self.mixerVisible = NO;
     [self.mixerView removeFromSuperview];
-    [self.viewerView removeFromSuperview];
-    self.viewerView = [self panel:self.workspace.bounds color:EditorColor(0.035, 0.038, 0.047)];
-    self.viewerView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    [self.workspace addSubview:self.viewerView];
-    NSTextField *viewer = [self text:@"VIEWER" size:12 color:EditorColor(0.54, 0.57, 0.64)];
-    viewer.alignment = NSTextAlignmentCenter;
-    viewer.frame = NSMakeRect(0, self.workspace.bounds.size.height / 2 - 12, self.workspace.bounds.size.width, 24);
-    viewer.autoresizingMask = NSViewMinXMargin | NSViewMaxXMargin | NSViewMinYMargin | NSViewMaxYMargin;
-    [self.viewerView addSubview:viewer];
+    self.playerView.hidden = NO;
     self.mixerButton.title = @"AUDIO MIXER";
 }
 
@@ -143,7 +284,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     (void)sender;
     if (self.mixerVisible) { [self showEditor:nil]; return; }
     self.mixerVisible = YES;
-    [self.viewerView removeFromSuperview];
+    self.playerView.hidden = YES;
     self.mixerView = [[AudioMixerView alloc] initWithFrame:self.workspace.bounds];
     self.mixerView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [self.workspace addSubview:self.mixerView];
