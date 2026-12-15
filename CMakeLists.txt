@@ -18,6 +18,7 @@ endif()
 add_executable(NOCTURNEVideo MACOSX_BUNDLE
   src/main.mm
   src/EditorAppDelegate.mm
+  src/TimelineEngine.cpp
   src/AudioMixerView.mm
 )
 target_include_directories(NOCTURNEVideo PRIVATE src)
