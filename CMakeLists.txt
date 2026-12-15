@@ -23,7 +23,7 @@ add_executable(NOCTURNEVideo MACOSX_BUNDLE
 target_include_directories(NOCTURNEVideo PRIVATE src)
 target_compile_options(NOCTURNEVideo PRIVATE -Wall -Wextra)
 target_link_libraries(NOCTURNEVideo PRIVATE
-  "-framework AppKit" "-framework AVFoundation" "-framework AVFAudio"
+  "-framework AppKit" "-framework AVKit" "-framework AVFoundation" "-framework AVFAudio"
   "-framework CoreMedia" "-framework CoreVideo" "-framework VideoToolbox"
   "-framework Metal" "-framework QuartzCore"
 )
