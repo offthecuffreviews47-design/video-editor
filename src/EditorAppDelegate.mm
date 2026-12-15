@@ -66,6 +66,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic,copy) void (^onSelect)(void);
 @property(nonatomic,copy) void (^onChange)(CGFloat,CGFloat,CGFloat,NSInteger);
 @property(nonatomic,copy) void (^onFinish)(void);
+@property(nonatomic,copy) NSString *displayTitle;
 @property(nonatomic) CGFloat downX,initialX,initialWidth;
 @property(nonatomic) BOOL trim;
 @property(nonatomic) NSInteger trimEdge;
@@ -81,7 +82,16 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     if (urls.count && self.dropHandler) self.dropHandler(urls);
     return urls.count > 0;
 }
-- (void)drawRect:(NSRect)r { (void)r; [[NSColor colorWithCalibratedRed:.30 green:.23 blue:.45 alpha:1] setFill]; [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:4 yRadius:4] fill]; }
+- (void)drawRect:(NSRect)r {
+    (void)r;
+    [[NSColor colorWithCalibratedRed:.30 green:.23 blue:.45 alpha:1] setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:4 yRadius:4] fill];
+    NSDictionary *attrs = @{NSFontAttributeName:[NSFont systemFontOfSize:10 weight:NSFontWeightMedium],
+                            NSForegroundColorAttributeName:[NSColor whiteColor]};
+    NSString *title = self.displayTitle ?: @"Video";
+    [title drawInRect:NSMakeRect(7, 4, MAX(0, self.bounds.size.width-14), self.bounds.size.height-8)
+       withAttributes:attrs];
+}
 - (NSView *)hitTest:(NSPoint)p { return NSPointInRect(p,self.bounds) ? self : nil; }
 - (void)mouseDown:(NSEvent *)e {
     if(self.onSelect)self.onSelect();
@@ -294,7 +304,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.timelineScrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(12, 8, width - 24, 178)];
     self.timelineScrollView.autoresizingMask = NSViewWidthSizable;
     self.timelineScrollView.hasHorizontalScroller = YES;
-    self.timelineScrollView.hasVerticalScroller = YES;
+    self.timelineScrollView.hasVerticalScroller = NO;
     self.clipList = [[NFXDropView alloc] initWithFrame:NSMakeRect(0, 0, width - 42, 170)];
     ((NFXDropView *)self.clipList).dropHandler = ^(NSArray<NSURL *> *urls) { [weakSelf addMediaURLs:urls]; for (NSURL *u in urls) [weakSelf appendURLToTimeline:u]; };
     self.timelineScrollView.documentView = self.clipList;
@@ -487,7 +497,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 - (void)rebuildTimeline {
     __weak typeof(self) weakSelf = self;
     for (NSView *view in self.clipList.subviews) [view removeFromSuperview];
-    CGFloat rowHeight = 34;
+    CGFloat rowHeight = 27;
     NSArray<NSString *> *tracks = @[@"V2  •  Video 2", @"V1  •  Primary Video", @"A1  •  Dialogue", @"A2  •  Music", @"A3  •  Effects", @"A4  •  Ambience"];
     CGFloat contentHeight = tracks.count * rowHeight;
 
@@ -551,25 +561,16 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
                 };
                 clip.wantsLayer = YES;
                 clip.layer.cornerRadius = 3;
+                clip.displayTitle = url.lastPathComponent;
                 [lane addSubview:clip];
-                NSTextField *name = [self text:url.lastPathComponent size:9 color:EditorColor(0.94, 0.93, 0.97)];
-                name.frame = NSMakeRect(5, 3, 156, 17);
-                name.lineBreakMode = NSLineBreakByTruncatingTail;
-                [clip addSubview:name];
             }
         }
     }
     self.clipList.frame = NSMakeRect(0, 0, contentWidth, contentHeight);
 
-    // Keep the primary storyline row fully inside the visible portion of the
-    // timeline when the six track lanes exceed the scroll view's height.
-    if (self.timelineScrollView) {
-        NSPoint origin = self.timelineScrollView.contentView.bounds.origin;
-        CGFloat visibleHeight = self.timelineScrollView.contentView.bounds.size.height;
-        origin.y = MAX(0, contentHeight - visibleHeight);
-        [self.timelineScrollView.contentView scrollToPoint:origin];
-        [self.timelineScrollView reflectScrolledClipView:self.timelineScrollView.contentView];
-    }
+    // All six track rows fit in the viewport; only the timeline's time axis
+    // scrolls horizontally, so track labels and the primary storyline never
+    // disappear vertically while a clip is dragged or added.
 }
 
 - (void)selectTimelineClip:(NSButton *)sender { if(sender.tag>=0 && sender.tag<(NSInteger)self.timelineItems.count) { self.selectedClip=[@{@"url":self.timelineItems[sender.tag]} mutableCopy]; self.projectStatus.stringValue=[self.timelineItems[sender.tag] lastPathComponent]; } }
