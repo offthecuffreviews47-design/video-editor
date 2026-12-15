@@ -6,11 +6,12 @@
 
 @interface NFXDropView : NSView
 @property(nonatomic,copy) void (^dropHandler)(NSArray<NSURL *> *);
+@property(nonatomic,copy) void (^dropLocationHandler)(NSArray<NSURL *> *, NSPoint);
 @end
 @implementation NFXDropView
 - (instancetype)initWithFrame:(NSRect)r { if ((self=[super initWithFrame:r])) [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]]; return self; }
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)s { return NSDragOperationCopy; }
-- (BOOL)performDragOperation:(id<NSDraggingInfo>)s { NSArray *u=[s.draggingPasteboard readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}]; if(u.count && self.dropHandler) self.dropHandler(u); return u.count>0; }
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)s { NSArray *u=[s.draggingPasteboard readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}]; if(u.count) { NSPoint p=[self convertPoint:s.draggingLocation fromView:nil]; dispatch_async(dispatch_get_main_queue(), ^{ if(self.dropLocationHandler) self.dropLocationHandler(u,p); else if(self.dropHandler) self.dropHandler(u); }); } return u.count>0; }
 @end
 
 @interface NFXMediaDragView : NSView <NSDraggingSource>
@@ -79,7 +80,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender { (void)sender; return NSDragOperationCopy; }
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
     NSArray<NSURL *> *urls = [sender.draggingPasteboard readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}];
-    if (urls.count && self.dropHandler) self.dropHandler(urls);
+    if (urls.count && self.dropHandler) { void (^handler)(NSArray<NSURL *> *) = self.dropHandler; dispatch_async(dispatch_get_main_queue(), ^{ handler(urls); }); }
     return urls.count > 0;
 }
 - (void)drawRect:(NSRect)r {
@@ -92,7 +93,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [title drawInRect:NSMakeRect(7, 4, MAX(0, self.bounds.size.width-14), self.bounds.size.height-8)
        withAttributes:attrs];
 }
-- (NSView *)hitTest:(NSPoint)p { return NSPointInRect(p,self.bounds) ? self : nil; }
+- (NSView *)hitTest:(NSPoint)p { NSPoint local=[self convertPoint:p fromView:self.superview]; return NSPointInRect(local,self.bounds) ? self : nil; }
 - (void)mouseDown:(NSEvent *)e {
     if(self.onSelect)self.onSelect();
     self.downX=e.locationInWindow.x;
@@ -306,7 +307,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.timelineScrollView.hasHorizontalScroller = YES;
     self.timelineScrollView.hasVerticalScroller = NO;
     self.clipList = [[NFXDropView alloc] initWithFrame:NSMakeRect(0, 0, width - 42, 170)];
-    ((NFXDropView *)self.clipList).dropHandler = ^(NSArray<NSURL *> *urls) { [weakSelf addMediaURLs:urls]; for (NSURL *u in urls) [weakSelf appendURLToTimeline:u]; };
+    ((NFXDropView *)self.clipList).dropLocationHandler = ^(NSArray<NSURL *> *urls, NSPoint point) { [weakSelf insertDroppedURLs:urls atPoint:point]; };
     self.timelineScrollView.documentView = self.clipList;
     [self.timeline addSubview:self.timelineScrollView];
     [self rebuildTimeline];
@@ -339,17 +340,36 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     AVURLAsset *asset=[AVURLAsset URLAssetWithURL:url options:nil];
     double seconds=CMTimeGetSeconds(asset.duration);
     if(!isfinite(seconds) || seconds<=0) seconds=4.0;
+    [self insertURLToTimeline:url duration:seconds atIndex:self.timelineItems.count];
+}
+- (void)insertURLToTimeline:(NSURL *)url duration:(double)seconds atIndex:(NSUInteger)index {
+    if(!url || !isfinite(seconds) || seconds<=0) return;
+    index=MIN(index,self.timelineItems.count);
     CGFloat width=MAX(48.0,seconds*self.timelinePixelsPerSecond);
-    CGFloat end=0;
-    for(NSUInteger i=0;i<self.clipOffsets.count;i++) end=MAX(end,self.clipOffsets[i].doubleValue+self.clipWidths[i].doubleValue);
-    [self.timelineItems addObject:url];
-    [self.clipWidths addObject:@(width)];
-    [self.clipOffsets addObject:@(end+4)];
-    [self.clipSourceIns addObject:@0];
-    [self.clipSourceDurations addObject:@(seconds)];
+    [self.timelineItems insertObject:url atIndex:index];
+    [self.clipWidths insertObject:@(width) atIndex:index];
+    [self.clipOffsets insertObject:@0 atIndex:index];
+    [self.clipSourceIns insertObject:@0 atIndex:index];
+    [self.clipSourceDurations insertObject:@(seconds) atIndex:index];
     self.selectedMediaURL=url;
-    [self rebuildTimeline];
+    [self normalizeMagneticStoryline];
     self.projectStatus.stringValue=[NSString stringWithFormat:@"Added %@ to primary storyline",url.lastPathComponent];
+}
+- (void)insertDroppedURLs:(NSArray<NSURL *> *)urls atPoint:(NSPoint)point {
+    CGFloat x=MAX(0,point.x-124);
+    NSUInteger index=0;
+    while(index<self.timelineItems.count) {
+        CGFloat midpoint=self.clipOffsets[index].doubleValue+self.clipWidths[index].doubleValue*0.5;
+        if(x<midpoint) break;
+        index++;
+    }
+    for(NSURL *url in urls) {
+        [self addMediaURLs:@[url]];
+        AVURLAsset *asset=[AVURLAsset URLAssetWithURL:url options:nil];
+        double seconds=CMTimeGetSeconds(asset.duration);
+        if(!isfinite(seconds)||seconds<=0) seconds=4.0;
+        [self insertURLToTimeline:url duration:seconds atIndex:index++];
+    }
 }
 - (void)normalizeMagneticStoryline {
     NSUInteger count=self.timelineItems.count;
@@ -497,82 +517,54 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 - (void)rebuildTimeline {
     __weak typeof(self) weakSelf = self;
     for (NSView *view in self.clipList.subviews) [view removeFromSuperview];
-    CGFloat rowHeight = 27;
-    NSArray<NSString *> *tracks = @[@"V2  •  Video 2", @"V1  •  Primary Video", @"A1  •  Dialogue", @"A2  •  Music", @"A3  •  Effects", @"A4  •  Ambience"];
-    CGFloat contentHeight = tracks.count * rowHeight;
-
-    // The scroll view's document must grow with the actual end of the storyline.
-    // Previously it stayed at window width, so clips appended beyond that width
-    // existed in the model but were outside the scrollable document.
-    CGFloat storylineEnd = 0;
-    for (NSUInteger i = 0; i < self.clipOffsets.count && i < self.clipWidths.count; i++) {
-        storylineEnd = MAX(storylineEnd, self.clipOffsets[i].doubleValue + self.clipWidths[i].doubleValue);
-    }
-    CGFloat visibleWidth = MAX(self.rootView.bounds.size.width - 42, 760);
-    CGFloat contentWidth = MAX(visibleWidth, storylineEnd + 180);
-    for (NSInteger row = 0; row < (NSInteger)tracks.count; row++) {
-        CGFloat y = contentHeight - (row + 1) * rowHeight;
-        NSTextField *label = [self text:tracks[row] size:9 color:EditorColor(0.66, 0.69, 0.76)];
-        label.frame = NSMakeRect(4, y + 7, 116, 18);
-        [self.clipList addSubview:label];
-        NFXDropView *lane = [[NFXDropView alloc] initWithFrame:NSMakeRect(124, y + 2, contentWidth - 132, 29)];
-        lane.wantsLayer = YES;
-        lane.layer.backgroundColor = EditorColor(0.105, 0.11, 0.13).CGColor;
-        lane.layer.cornerRadius = 3;
-        lane.dropHandler = ^(NSArray<NSURL *> *urls) {
-            [weakSelf addMediaURLs:urls];
-            for (NSURL *url in urls) [weakSelf appendURLToTimeline:url];
-        };
-        [self.clipList addSubview:lane];
-        if (row == 1) {
-            for (NSInteger i = 0; i < (NSInteger)self.timelineItems.count; i++) {
-                NSURL *url = self.timelineItems[i];
-                NFXClipView *clip = [[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue, 3, self.clipWidths[i].doubleValue, 23)];
-                __weak NFXClipView *weakClip = clip;
-                clip.dropHandler = ^(NSArray<NSURL *> *urls) {
-                    [weakSelf addMediaURLs:urls];
-                    for (NSURL *droppedURL in urls) [weakSelf appendURLToTimeline:droppedURL];
-                };
-                clip.onSelect = ^{ weakSelf.selectedClip = [@{@"url": url, @"index": @(i)} mutableCopy]; weakSelf.projectStatus.stringValue = [NSString stringWithFormat:@"Selected clip: %@",url.lastPathComponent]; };
-                clip.onChange = ^(CGFloat x, CGFloat width, CGFloat dx, NSInteger edge) {
-                    weakClip.frame = NSMakeRect(x, 3, width, 23);
-                    if(edge<0) {
-                        double delta=dx/weakSelf.timelinePixelsPerSecond;
-                        weakSelf.clipSourceIns[i]=@(MAX(0,weakSelf.clipSourceIns[i].doubleValue+delta));
-                        weakSelf.clipSourceDurations[i]=@(MAX(0.05,weakSelf.clipSourceDurations[i].doubleValue-delta));
-                        weakSelf.clipOffsets[i]=@(x);
-                    } else if(edge>0) {
-                        weakSelf.clipSourceDurations[i]=@(MAX(0.05,width/weakSelf.timelinePixelsPerSecond));
-                    } else {
-                        CGFloat snapped=MAX(0,x);
-                        for(NSUInteger j=0;j<weakSelf.clipOffsets.count;j++) if(j!=(NSUInteger)i) {
-                            CGFloat end=weakSelf.clipOffsets[j].doubleValue+weakSelf.clipWidths[j].doubleValue;
-                            if(fabs(snapped-end)<9) snapped=end+4;
-                            if(fabs(snapped-(weakSelf.clipOffsets[j].doubleValue-weakSelf.clipWidths[i].doubleValue))<9) snapped=MAX(0,weakSelf.clipOffsets[j].doubleValue-weakSelf.clipWidths[i].doubleValue-4);
-                        }
-                        weakSelf.clipOffsets[i]=@(snapped);
-                        weakClip.frame=NSMakeRect(snapped,3,width,23);
-                    }
-                    weakSelf.clipWidths[i]=@(width);
-                };
-                clip.onFinish = ^{
-                    if(weakSelf.selectedClip) weakSelf.selectedClip[@"index"]=@(i);
-                    [weakSelf normalizeMagneticStoryline];
-                };
-                clip.wantsLayer = YES;
-                clip.layer.cornerRadius = 3;
-                clip.displayTitle = url.lastPathComponent;
-                [lane addSubview:clip];
+    CGFloat storylineEnd=0;
+    for(NSUInteger i=0;i<self.clipOffsets.count && i<self.clipWidths.count;i++)
+        storylineEnd=MAX(storylineEnd,self.clipOffsets[i].doubleValue+self.clipWidths[i].doubleValue);
+    CGFloat visibleWidth=MAX(self.rootView.bounds.size.width-42,760);
+    CGFloat contentWidth=MAX(visibleWidth,storylineEnd+180);
+    CGFloat contentHeight=48;
+    NSTextField *label=[self text:@"PRIMARY STORYLINE" size:9 color:EditorColor(0.72,0.74,0.82)];
+    label.frame=NSMakeRect(4,15,116,18);
+    [self.clipList addSubview:label];
+    NSView *lane=[[NSView alloc] initWithFrame:NSMakeRect(124,9,contentWidth-132,30)];
+    lane.wantsLayer=YES;
+    lane.layer.backgroundColor=EditorColor(0.105,0.11,0.13).CGColor;
+    lane.layer.cornerRadius=3;
+    [self.clipList addSubview:lane];
+    for(NSInteger i=0;i<(NSInteger)self.timelineItems.count;i++) {
+        NSURL *url=self.timelineItems[i];
+        NFXClipView *clip=[[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue,3,self.clipWidths[i].doubleValue,23)];
+        __weak NFXClipView *weakClip=clip;
+        clip.onSelect=^{ weakSelf.selectedClip=[@{@ "url":url,@"index":@(i)} mutableCopy]; weakSelf.projectStatus.stringValue=[NSString stringWithFormat:@"Selected clip: %@",url.lastPathComponent]; };
+        clip.onChange=^(CGFloat x,CGFloat width,CGFloat dx,NSInteger edge) {
+            if(edge<0) {
+                double delta=dx/weakSelf.timelinePixelsPerSecond;
+                double oldDuration=weakSelf.clipSourceDurations[i].doubleValue;
+                double nextIn=MAX(0,weakSelf.clipSourceIns[i].doubleValue+delta);
+                double actualDelta=nextIn-weakSelf.clipSourceIns[i].doubleValue;
+                weakSelf.clipSourceIns[i]=@(nextIn);
+                weakSelf.clipSourceDurations[i]=@(MAX(0.05,oldDuration-actualDelta));
+                width=MAX(12,width);
+            } else if(edge>0) {
+                double duration=MAX(0.05,width/weakSelf.timelinePixelsPerSecond);
+                weakSelf.clipSourceDurations[i]=@(duration);
+                width=duration*weakSelf.timelinePixelsPerSecond;
             }
-        }
+            weakSelf.clipWidths[i]=@(width);
+            weakClip.frame=NSMakeRect(x,3,width,23);
+            if(edge<0) weakSelf.clipOffsets[i]=@(x);
+        };
+        clip.onFinish=^{ weakSelf.selectedClip=[@{@ "url":url,@"index":@(i)} mutableCopy]; [weakSelf normalizeMagneticStoryline]; };
+        clip.wantsLayer=YES;
+        clip.layer.cornerRadius=3;
+        clip.displayTitle=url.lastPathComponent;
+        [lane addSubview:clip];
     }
-    self.clipList.frame = NSMakeRect(0, 0, contentWidth, contentHeight);
-
-    // All six track rows fit in the viewport; only the timeline's time axis
-    // scrolls horizontally, so track labels and the primary storyline never
-    // disappear vertically while a clip is dragged or added.
+    self.clipList.frame=NSMakeRect(0,0,contentWidth,contentHeight);
+    ((NFXDropView *)self.clipList).dropLocationHandler=^(NSArray<NSURL *> *urls,NSPoint point) {
+        [weakSelf insertDroppedURLs:urls atPoint:point];
+    };
 }
-
 - (void)selectTimelineClip:(NSButton *)sender { if(sender.tag>=0 && sender.tag<(NSInteger)self.timelineItems.count) { self.selectedClip=[@{@"url":self.timelineItems[sender.tag]} mutableCopy]; self.projectStatus.stringValue=[self.timelineItems[sender.tag] lastPathComponent]; } }
 
 - (void)playSequence:(id)sender {
