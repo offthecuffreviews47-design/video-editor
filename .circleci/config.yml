@@ -30,21 +30,26 @@ jobs:
             fi
 
       - run:
-          name: Build project when a CMake project is present
+          name: Build Intel macOS app
           command: |
             set -e
-            if [ -f CMakeLists.txt ]; then
-              cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-              cmake --build build --config Release --parallel
-            else
-              echo "No CMakeLists.txt found yet. The CircleCI macOS runner is connected and ready."
-              echo "Add the project source/build files, then update this job with the project's build command."
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
+            cmake --build build --config Release --parallel
+
+            APP_PATH="$(find build -maxdepth 3 -type d -name '*.app' -print -quit)"
+            if [ -z "$APP_PATH" ]; then
+              echo "Build completed but no .app bundle was produced."
+              find build -maxdepth 4 -print
+              exit 1
             fi
 
+            mkdir -p build/artifacts
+            ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" build/artifacts/NOCTURNE-Video-macOS-Intel.zip
+            ls -lh build/artifacts/NOCTURNE-Video-macOS-Intel.zip
+
       - store_artifacts:
-          path: build
-          destination: build
-          when: always
+          path: build/artifacts/NOCTURNE-Video-macOS-Intel.zip
+          destination: NOCTURNE-Video-macOS-Intel.zip
 
 workflows:
   build-on-push:
