@@ -189,9 +189,15 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSTextField *timelineTitle = [self text:@"TIMELINE" size:11 color:EditorColor(0.70, 0.72, 0.77)];
     timelineTitle.frame = NSMakeRect(18, 222, 180, 18);
     [self.timeline addSubview:timelineTitle];
-    NSButton *appendButton = [NSButton buttonWithTitle:@"ADD SELECTED MEDIA" target:self action:@selector(addSelectedToTimeline:)];
-    appendButton.frame = NSMakeRect(190, 216, 190, 28);
+    NSButton *appendButton = [NSButton buttonWithTitle:@"＋ ADD TO TIMELINE" target:self action:@selector(addSelectedToTimeline:)];
+    appendButton.frame = NSMakeRect(190, 216, 170, 28);
     [self.timeline addSubview:appendButton];
+    NSButton *splitButton = [NSButton buttonWithTitle:@"SPLIT" target:self action:@selector(splitSelectedClip:)];
+    splitButton.frame = NSMakeRect(366, 216, 66, 28);
+    [self.timeline addSubview:splitButton];
+    NSButton *deleteButton = [NSButton buttonWithTitle:@"DELETE" target:self action:@selector(deleteSelectedClip:)];
+    deleteButton.frame = NSMakeRect(438, 216, 76, 28);
+    [self.timeline addSubview:deleteButton];
     NSButton *playSequenceButton = [NSButton buttonWithTitle:@"PLAY TIMELINE" target:self action:@selector(playSequence:)];
     playSequenceButton.frame = NSMakeRect(388, 216, 130, 28);
     [self.timeline addSubview:playSequenceButton];
@@ -224,7 +230,14 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSMenuItem *sp=[[NSMenuItem alloc] initWithTitle:@"Split Selected Clip" action:@selector(splitSelectedClip:) keyEquivalent:@"b"]; sp.keyEquivalentModifierMask=NSEventModifierFlagCommand; sp.target=self; [em addItem:sp];
     NSMenuItem *del=[[NSMenuItem alloc] initWithTitle:@"Delete Selected Clip" action:@selector(deleteSelectedClip:) keyEquivalent:@""]; del.target=self; [em addItem:del]; edit.submenu=em; [main addItem:edit]; NSApp.mainMenu=main;
 }
-- (void)addMediaURLs:(NSArray<NSURL *> *)urls { for(NSURL *u in urls) if(![self.mediaItems containsObject:u]) [self.mediaItems addObject:u]; [self rebuildMediaLibrary]; self.projectStatus.stringValue=[NSString stringWithFormat:@"%lu media item(s) imported",(unsigned long)self.mediaItems.count]; }
+- (void)addMediaURLs:(NSArray<NSURL *> *)urls {
+    for (NSURL *u in urls) {
+        if (![self.mediaItems containsObject:u]) [self.mediaItems addObject:u];
+    }
+    if (!self.selectedMediaURL && self.mediaItems.count) self.selectedMediaURL = self.mediaItems.firstObject;
+    [self rebuildMediaLibrary];
+    self.projectStatus.stringValue = [NSString stringWithFormat:@"%lu media item(s) imported • %@ selected", (unsigned long)self.mediaItems.count, self.selectedMediaURL.lastPathComponent ?: @"no media"];
+}
 - (void)appendURLToTimeline:(NSURL *)url { if(!url)return; [self.timelineItems addObject:url]; [self.clipWidths addObject:@166]; [self.clipOffsets addObject:@(4+(self.timelineItems.count-1)*174)]; self.selectedMediaURL=url; [self rebuildTimeline]; self.projectStatus.stringValue=[NSString stringWithFormat:@"%lu clip(s) on timeline",(unsigned long)self.timelineItems.count]; }
 - (void)splitSelectedClip:(id)sender { (void)sender; if(!self.selectedClip){ NSBeep(); return; } NSUInteger i=[self.selectedClip[@"index"] unsignedIntegerValue]; if(i>=self.timelineItems.count)return; NSURL *url=self.timelineItems[i]; CGFloat old=self.clipWidths[i].doubleValue; if(old<80){NSBeep();return;} self.clipWidths[i]=@(old/2); [self.timelineItems insertObject:url atIndex:i+1]; [self.clipWidths insertObject:@(old/2) atIndex:i+1]; [self.clipOffsets insertObject:@(self.clipOffsets[i].doubleValue+old/2) atIndex:i+1]; self.selectedClip=nil; [self rebuildTimeline]; }
 - (void)deleteSelectedClip:(id)sender { (void)sender; if(!self.selectedClip)return; NSUInteger idx=[self.selectedClip[@"index"] unsignedIntegerValue]; if(idx<self.timelineItems.count){[self.timelineItems removeObjectAtIndex:idx];[self.clipWidths removeObjectAtIndex:idx];[self.clipOffsets removeObjectAtIndex:idx];} self.selectedClip=nil; [self rebuildTimeline]; }
@@ -252,8 +265,10 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     panel.canChooseFiles = YES;
     panel.allowedFileTypes = @[@"mov", @"mp4", @"m4v", @"mkv", @"avi", @"wav", @"aif", @"aiff", @"mp3", @"m4a", @"aac", @"jpg", @"jpeg", @"png", @"tif", @"tiff"];
     if ([panel runModal] != NSModalResponseOK) return;
-    for (NSURL *url in panel.URLs) {
-        if (![self.mediaItems containsObject:url]) [self.mediaItems addObject:url];
+    [self addMediaURLs:panel.URLs];
+    if (panel.URLs.count) {
+        self.selectedMediaURL = panel.URLs.firstObject;
+        [self playMediaURL:self.selectedMediaURL];
     }
     [self rebuildMediaLibrary];
     self.projectStatus.stringValue = [NSString stringWithFormat:@"%lu media item(s) imported", (unsigned long)self.mediaItems.count];
@@ -278,6 +293,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 - (void)selectMedia:(NSButton *)sender {
     if (sender.tag < 0 || sender.tag >= (NSInteger)self.mediaItems.count) return;
     NSURL *url = self.mediaItems[sender.tag];
+    self.selectedMediaURL = url;
+    self.projectStatus.stringValue = [NSString stringWithFormat:@"Selected: %@ • click ADD TO TIMELINE", url.lastPathComponent];
     [self playMediaURL:url];
 }
 
@@ -289,8 +306,16 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 
 - (void)addSelectedToTimeline:(id)sender {
     (void)sender;
-    if (!self.selectedMediaURL) { NSBeep(); return; }
+    if (!self.selectedMediaURL) {
+        if (self.mediaItems.count) self.selectedMediaURL = self.mediaItems.firstObject;
+        else {
+            self.projectStatus.stringValue = @"Import a video or audio file first.";
+            NSBeep();
+            return;
+        }
+    }
     [self appendURLToTimeline:self.selectedMediaURL];
+    self.projectStatus.stringValue = [NSString stringWithFormat:@"Added to timeline: %@", self.selectedMediaURL.lastPathComponent];
 }
 
 - (void)rebuildTimeline {
