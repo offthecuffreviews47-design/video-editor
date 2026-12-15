@@ -76,7 +76,11 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @end
 @implementation NFXClipView
 - (instancetype)initWithFrame:(NSRect)frame {
-    if ((self = [super initWithFrame:frame])) { }
+    if ((self = [super initWithFrame:frame])) {
+        // Clip views are layered above the storyline drop surface, so they
+        // must register independently to accept Finder/media-browser drops.
+        [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+    }
     return self;
 }
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender { (void)sender; return NSDragOperationCopy; }
@@ -531,6 +535,16 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         NFXClipView *clip=[[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue,3,self.clipWidths[i].doubleValue,23)];
         __weak NFXClipView *weakClip=clip;
         clip.onSelect=^{ weakSelf.selectedClip=[@{@"url":url,@"index":@(i)} mutableCopy]; weakSelf.projectStatus.stringValue=[NSString stringWithFormat:@"Selected clip: %@",url.lastPathComponent]; };
+        clip.dropHandler=^(NSArray<NSURL *> *urls) {
+            NSUInteger insertionIndex=MIN((NSUInteger)i+1,weakSelf.timelineItems.count);
+            for(NSURL *droppedURL in urls) {
+                AVURLAsset *asset=[AVURLAsset URLAssetWithURL:droppedURL options:nil];
+                double seconds=CMTimeGetSeconds(asset.duration);
+                if(!isfinite(seconds)||seconds<=0) seconds=4.0;
+                [weakSelf addMediaURLs:@[droppedURL]];
+                [weakSelf insertURLToTimeline:droppedURL duration:seconds atIndex:insertionIndex++];
+            }
+        };
         clip.onChange=^(CGFloat x,CGFloat width,CGFloat dx,NSInteger edge) {
             if(edge<0) {
                 double delta=dx/weakSelf.timelinePixelsPerSecond;
