@@ -80,18 +80,24 @@ static NSColor *MixerColor(CGFloat r, CGFloat g, CGFloat b) {
     heading.autoresizingMask = NSViewMinYMargin;
     [self addSubview:heading];
 
-    NSStackView *channels = [[NSStackView alloc] initWithFrame:NSMakeRect(18, 26, 6 * 122, 398)];
+    NSScrollView *mixerScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(18, 26, MAX(300, self.bounds.size.width - 36), 398)];
+    mixerScroll.hasHorizontalScroller = YES;
+    mixerScroll.hasVerticalScroller = NO;
+    mixerScroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    NSStackView *channels = [[NSStackView alloc] initWithFrame:NSMakeRect(0, 0, 12 * 122, 390)];
     channels.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     channels.alignment = NSLayoutAttributeBottom;
     channels.distribution = NSStackViewDistributionFill;
     channels.spacing = 10;
     channels.autoresizingMask = NSViewMaxYMargin;
-    for (NSString *name in @[@"Dialogue", @"Music", @"SFX", @"Ambience", @"Submix 1", @"MASTER"]) {
+    channels.frame = NSMakeRect(0, 0, 12 * 122, 390);
+    for (NSString *name in @[@"Dialogue 1", @"Dialogue 2", @"Dialogue 3", @"Music 1", @"Music 2", @"SFX 1", @"SFX 2", @"Ambience", @"Foley", @"VO Bus", @"Music Bus", @"MASTER"]) {
         [channels addArrangedSubview:[self channelStrip:name]];
     }
-    [self addSubview:channels];
+    mixerScroll.documentView = channels;
+    [self addSubview:mixerScroll];
 
-    NSTextField *note = [self label:@"Mixer UI foundation — audio routing, processing, and metering are next." size:10 color:MixerColor(0.48, 0.51, 0.58)];
+    NSTextField *note = [self label:@"12-channel mixer layout — signal routing and live metering are being built next." size:10 color:MixerColor(0.48, 0.51, 0.58)];
     note.alignment = NSTextAlignmentLeft;
     note.frame = NSMakeRect(22, 8, 700, 14);
     [self addSubview:note];
