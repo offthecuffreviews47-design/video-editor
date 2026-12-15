@@ -190,16 +190,16 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     timelineTitle.frame = NSMakeRect(18, 222, 180, 18);
     [self.timeline addSubview:timelineTitle];
     NSButton *appendButton = [NSButton buttonWithTitle:@"＋ ADD TO TIMELINE" target:self action:@selector(addSelectedToTimeline:)];
-    appendButton.frame = NSMakeRect(190, 216, 170, 28);
+    appendButton.frame = NSMakeRect(190, 216, 160, 28);
     [self.timeline addSubview:appendButton];
     NSButton *splitButton = [NSButton buttonWithTitle:@"SPLIT" target:self action:@selector(splitSelectedClip:)];
-    splitButton.frame = NSMakeRect(366, 216, 66, 28);
+    splitButton.frame = NSMakeRect(356, 216, 60, 28);
     [self.timeline addSubview:splitButton];
     NSButton *deleteButton = [NSButton buttonWithTitle:@"DELETE" target:self action:@selector(deleteSelectedClip:)];
-    deleteButton.frame = NSMakeRect(438, 216, 76, 28);
+    deleteButton.frame = NSMakeRect(422, 216, 70, 28);
     [self.timeline addSubview:deleteButton];
     NSButton *playSequenceButton = [NSButton buttonWithTitle:@"PLAY TIMELINE" target:self action:@selector(playSequence:)];
-    playSequenceButton.frame = NSMakeRect(388, 216, 130, 28);
+    playSequenceButton.frame = NSMakeRect(500, 216, 130, 28);
     [self.timeline addSubview:playSequenceButton];
     NSTextField *fpsReadout = [self text:@"Sequence: 30 fps  •  Mixed source frame rates supported" size:10 color:EditorColor(0.53, 0.58, 0.66)];
     fpsReadout.frame = NSMakeRect(18, 194, 480, 16);
@@ -228,7 +228,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSMenuItem *imp=[[NSMenuItem alloc] initWithTitle:@"Import Media…" action:@selector(importMedia:) keyEquivalent:@"i"]; imp.keyEquivalentModifierMask=NSEventModifierFlagCommand; imp.target=self; [fm addItem:imp]; [fm addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"]; file.submenu=fm; [main addItem:file];
     NSMenuItem *edit=[[NSMenuItem alloc] initWithTitle:@"Edit" action:nil keyEquivalent:@""]; NSMenu *em=[[NSMenu alloc] initWithTitle:@"Edit"];
     NSMenuItem *sp=[[NSMenuItem alloc] initWithTitle:@"Split Selected Clip" action:@selector(splitSelectedClip:) keyEquivalent:@"b"]; sp.keyEquivalentModifierMask=NSEventModifierFlagCommand; sp.target=self; [em addItem:sp];
-    NSMenuItem *del=[[NSMenuItem alloc] initWithTitle:@"Delete Selected Clip" action:@selector(deleteSelectedClip:) keyEquivalent:@""]; del.target=self; [em addItem:del]; edit.submenu=em; [main addItem:edit]; NSApp.mainMenu=main;
+    NSMenuItem *del=[[NSMenuItem alloc] initWithTitle:@"Delete Selected Clip" action:@selector(deleteSelectedClip:) keyEquivalent:@""]; del.target=self; [em addItem:del]; NSMenuItem *play=[[NSMenuItem alloc] initWithTitle:@"Play Timeline" action:@selector(playSequence:) keyEquivalent:@" "]; play.keyEquivalentModifierMask=NSEventModifierFlagCommand; play.target=self; [em addItem:play]; edit.submenu=em; [main addItem:edit]; NSApp.mainMenu=main;
 }
 - (void)addMediaURLs:(NSArray<NSURL *> *)urls {
     for (NSURL *u in urls) {
