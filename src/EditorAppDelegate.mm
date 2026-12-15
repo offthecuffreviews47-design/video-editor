@@ -2,6 +2,7 @@
 #import "AudioMixerView.h"
 #import <AVKit/AVKit.h>
 #import <AVFoundation/AVFoundation.h>
+#import <math.h>
 
 static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     return [NSColor colorWithCalibratedRed:r green:g blue:b alpha:1.0];
@@ -247,9 +248,10 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     for (NSView *view in self.clipList.subviews) [view removeFromSuperview];
     CGFloat rowHeight = 34;
     NSArray<NSString *> *tracks = @[@"V2  •  Video 2", @"V1  •  Primary Video", @"A1  •  Dialogue", @"A2  •  Music", @"A3  •  Effects", @"A4  •  Ambience"];
+    CGFloat contentHeight = tracks.count * rowHeight;
     CGFloat contentWidth = MAX(self.rootView.bounds.size.width - 42, 760);
     for (NSInteger row = 0; row < (NSInteger)tracks.count; row++) {
-        CGFloat y = 170 - (row + 1) * rowHeight;
+        CGFloat y = contentHeight - (row + 1) * rowHeight;
         NSTextField *label = [self text:tracks[row] size:9 color:EditorColor(0.66, 0.69, 0.76)];
         label.frame = NSMakeRect(4, y + 7, 116, 18);
         [self.clipList addSubview:label];
@@ -269,7 +271,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             }
         }
     }
-    self.clipList.frame = NSMakeRect(0, 0, contentWidth, 170);
+    self.clipList.frame = NSMakeRect(0, 0, contentWidth, contentHeight);
 }
 
 - (void)showEditor:(id)sender {
