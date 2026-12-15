@@ -517,10 +517,14 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSTextField *label=[self text:@"PRIMARY STORYLINE" size:9 color:EditorColor(0.72,0.74,0.82)];
     label.frame=NSMakeRect(4,15,116,18);
     [self.clipList addSubview:label];
-    NSView *lane=[[NSView alloc] initWithFrame:NSMakeRect(124,9,contentWidth-132,30)];
+    NFXDropView *lane=[[NFXDropView alloc] initWithFrame:NSMakeRect(124,9,contentWidth-132,30)];
     lane.wantsLayer=YES;
     lane.layer.backgroundColor=EditorColor(0.105,0.11,0.13).CGColor;
     lane.layer.cornerRadius=3;
+    lane.dropLocationHandler=^(NSArray<NSURL *> *urls, NSPoint lanePoint) {
+        NSPoint documentPoint=[lane convertPoint:lanePoint toView:weakSelf.clipList];
+        [weakSelf insertDroppedURLs:urls atPoint:documentPoint];
+    };
     [self.clipList addSubview:lane];
     for(NSInteger i=0;i<(NSInteger)self.timelineItems.count;i++) {
         NSURL *url=self.timelineItems[i];
