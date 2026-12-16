@@ -841,7 +841,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             self.projectStatus.stringValue=[NSString stringWithFormat:@"Could not add %@: %@",url.lastPathComponent,error.localizedDescription];
             return;
         }
-        [self insertURLToTimeline:url duration:seconds atIndex:self.timelineItems.count];
+        [self insertURLToTimeline:url duration:seconds atIndex:[self.clipTrackIndices filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSNumber *track,NSDictionary *bindings){ (void)bindings; return track.integerValue==0; }]].count];
     }];
 }
 - (void)syncTimelineArraysFromEngine {
@@ -904,11 +904,17 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 }
 - (void)insertURLToTimeline:(NSURL *)url duration:(double)seconds atIndex:(NSUInteger)index {
     if(!url.isFileURL || !isfinite(seconds) || seconds<=0) return;
-    index=MIN(index,_timelineEngine.clips().size());
+    NSMutableArray<NSNumber *> *primaryIndices=[NSMutableArray array];
+    for(NSUInteger i=0;i<self.clipTrackIndices.count;i++) if(self.clipTrackIndices[i].integerValue==0) [primaryIndices addObject:@(i)];
+    index=MIN(index,primaryIndices.count);
     double fps=_timelineEngine.frameRate().value();
     int64_t durationFrames=MAX((int64_t)1,(int64_t)llround(seconds*fps));
-    int64_t start=index<_timelineEngine.clips().size() ? _timelineEngine.clips()[index].timelineStart : -1;
-    uint64_t identifier=_timelineEngine.insert(std::string(url.absoluteString.UTF8String ?: ""),durationFrames,start);
+    int64_t start=-1;
+    if(index<primaryIndices.count) {
+        NSUInteger arrayIndex=primaryIndices[index].unsignedIntegerValue;
+        start=(int64_t)llround(MAX(0.0,(self.clipOffsets[arrayIndex].doubleValue-4.0)/MAX(1.0,self.timelinePixelsPerSecond))*fps);
+    }
+    uint64_t identifier=_timelineEngine.insert(std::string(url.absoluteString.UTF8String ?: ""),durationFrames,start,0);
     if(identifier==0) {
         self.projectStatus.stringValue=[NSString stringWithFormat:@"Could not add %@ to the timeline.",url.lastPathComponent];
         return;
@@ -923,9 +929,12 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 - (void)insertDroppedURLs:(NSArray<NSURL *> *)urls atPoint:(NSPoint)point {
     NFXLog(@"TIMELINE_DROP_BEGIN count=%lu point=%.1f,%.1f",(unsigned long)urls.count,point.x,point.y);
     CGFloat x=MAX(0,point.x-124);
+    NSMutableArray<NSNumber *> *primaryIndices=[NSMutableArray array];
+    for(NSUInteger i=0;i<self.clipTrackIndices.count;i++) if(self.clipTrackIndices[i].integerValue==0) [primaryIndices addObject:@(i)];
     NSUInteger index=0;
-    while(index<self.timelineItems.count) {
-        CGFloat midpoint=self.clipOffsets[index].doubleValue+self.clipWidths[index].doubleValue*0.5;
+    while(index<primaryIndices.count) {
+        NSUInteger arrayIndex=primaryIndices[index].unsignedIntegerValue;
+        CGFloat midpoint=self.clipOffsets[arrayIndex].doubleValue+self.clipWidths[arrayIndex].doubleValue*0.5;
         if(x<midpoint) break;
         index++;
     }
