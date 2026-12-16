@@ -297,6 +297,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
                           NSForegroundColorAttributeName:[NSColor whiteColor]};
     NSString *title=self.displayTitle ?: @"Video";
     [title drawInRect:NSMakeRect(6,2,MAX(0,bounds.size.width-12),12) withAttributes:attrs];
+    [[NSColor colorWithCalibratedWhite:1 alpha:0.78] setFill];
+    NSRectFill(NSMakeRect(0,0,4,bounds.size.height));
+    NSRectFill(NSMakeRect(MAX(0,bounds.size.width-4),0,4,bounds.size.height));
     if(self.selected) {
         [[NSColor colorWithCalibratedRed:1.0 green:0.78 blue:0.18 alpha:1.0] setStroke];
         NSBezierPath *selection=[NSBezierPath bezierPathWithRect:NSInsetRect(bounds,0.75,0.75)]; selection.lineWidth=2.0; [selection stroke];
@@ -506,6 +509,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSButton *splitButton = [NSButton buttonWithTitle:@"SPLIT" target:self action:@selector(splitSelectedClip:)];
     splitButton.frame = NSMakeRect(366, 356, 60, 28);
     [self.timeline addSubview:splitButton];
+    NSButton *exportButton = [NSButton buttonWithTitle:@"EXPORT" target:self action:@selector(exportTimeline:)];
+    exportButton.frame = NSMakeRect(512, 356, 82, 28);
+    [self.timeline addSubview:exportButton];
     NSButton *deleteButton = [NSButton buttonWithTitle:@"DELETE" target:self action:@selector(deleteSelectedClip:)];
     deleteButton.frame = NSMakeRect(432, 356, 70, 28);
     [self.timeline addSubview:deleteButton];
@@ -617,8 +623,11 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     if(i>=self.timelineItems.count) return;
     CGFloat oldWidth=self.clipWidths[i].doubleValue;
     if(oldWidth<24){ NSBeep(); return; }
-    CGFloat leftWidth=floor(oldWidth/2.0), rightWidth=oldWidth-leftWidth;
     double oldDuration=self.clipSourceDurations[i].doubleValue;
+    double clipStart=self.clipOffsets[i].doubleValue;
+    double cutX=self.playheadX;
+    if(cutX<=clipStart+1 || cutX>=clipStart+oldWidth-1) { self.projectStatus.stringValue=@"Move the playhead inside the selected clip to split it."; NSBeep(); return; }
+    CGFloat leftWidth=cutX-clipStart, rightWidth=oldWidth-leftWidth;
     double leftDuration=oldDuration*(leftWidth/oldWidth);
     NSURL *url=self.timelineItems[i];
     self.clipWidths[i]=@(leftWidth);
@@ -629,7 +638,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [self.clipSourceIns insertObject:@(self.clipSourceIns[i].doubleValue+leftDuration) atIndex:i+1];
     [self.clipSourceDurations insertObject:@(oldDuration-leftDuration) atIndex:i+1];
     self.selectedClip=[@{@"url":url,@"index":@(i+1)} mutableCopy];
-    [self rebuildTimeline];
+    [self normalizeMagneticStoryline];
+    self.projectStatus.stringValue=[NSString stringWithFormat:@"Split %@ at playhead",url.lastPathComponent];
 }
 - (void)deleteSelectedClip:(id)sender {
     (void)sender;
@@ -772,10 +782,14 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
                 double nextIn=MAX(0,weakSelf.clipSourceIns[i].doubleValue+delta);
                 double actualDelta=nextIn-weakSelf.clipSourceIns[i].doubleValue;
                 weakSelf.clipSourceIns[i]=@(nextIn);
-                weakSelf.clipSourceDurations[i]=@(MAX(0.05,oldDuration-actualDelta));
-                width=MAX(12,width);
+                double sourceTotal=CMTimeGetSeconds([AVURLAsset URLAssetWithURL:weakSelf.timelineItems[i] options:nil].duration);
+                double available=MAX(0.05,sourceTotal-nextIn);
+                weakSelf.clipSourceDurations[i]=@(MIN(available,MAX(0.05,oldDuration-actualDelta)));
+                width=MAX(12,weakSelf.clipSourceDurations[i].doubleValue*weakSelf.timelinePixelsPerSecond);
             } else if(edge>0) {
-                double duration=MAX(0.05,width/weakSelf.timelinePixelsPerSecond);
+                double sourceTotal=CMTimeGetSeconds([AVURLAsset URLAssetWithURL:weakSelf.timelineItems[i] options:nil].duration);
+                double available=MAX(0.05,sourceTotal-weakSelf.clipSourceIns[i].doubleValue);
+                double duration=MIN(available,MAX(0.05,width/weakSelf.timelinePixelsPerSecond));
                 weakSelf.clipSourceDurations[i]=@(duration);
                 width=duration*weakSelf.timelinePixelsPerSecond;
             }
@@ -959,6 +973,85 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         self.projectStatus.stringValue=[NSString stringWithFormat:@"Playing edited timeline • %@ fps • %lu clips",fps,(unsigned long)sources.count];
     });
 }
+
+- (void)exportTimeline:(id)sender {
+    (void)sender;
+    if(self.timelineItems.count==0) { self.projectStatus.stringValue=@"Add clips to the timeline before exporting."; NSBeep(); return; }
+    NSSavePanel *panel=[NSSavePanel savePanel];
+    panel.title=@"Export NOCTURNE Video";
+    panel.nameFieldStringValue=@"NOCTURNE-Export.mov";
+    panel.allowedFileTypes=@[@"mov"];
+    panel.canCreateDirectories=YES;
+    if([panel runModal]!=NSModalResponseOK || !panel.URL) return;
+    NSURL *outputURL=panel.URL;
+    if(![[outputURL.pathExtension lowercaseString] isEqualToString:@"mov"]) outputURL=[outputURL URLByAppendingPathExtension:@"mov"];
+    if([[NSFileManager defaultManager] fileExistsAtPath:outputURL.path]) [[NSFileManager defaultManager] removeItemAtURL:outputURL error:nil];
+
+    NSArray<NSURL *> *sources=[self.timelineItems copy];
+    NSArray<NSNumber *> *sourceIns=[self.clipSourceIns copy];
+    NSArray<NSNumber *> *sourceDurations=[self.clipSourceDurations copy];
+    NSArray<NSNumber *> *starts=[self.clipOffsets copy];
+    NSArray<NSNumber *> *widths=[self.clipWidths copy];
+    CGFloat scale=self.timelinePixelsPerSecond;
+    NSString *fps=self.frameRatePopup.titleOfSelectedItem ?: @"30";
+    int32_t n=30,d=1;
+    if([fps isEqualToString:@"23.976"]){n=24000;d=1001;}
+    else if([fps isEqualToString:@"29.97"]){n=30000;d=1001;}
+    else n=(int32_t)llround(fps.doubleValue);
+    self.projectStatus.stringValue=@"Preparing export…";
+    NSMutableArray<AVURLAsset *> *assets=[NSMutableArray array];
+    for(NSURL *url in sources) [assets addObject:[AVURLAsset URLAssetWithURL:url options:@{AVURLAssetPreferPreciseDurationAndTimingKey:@YES}]];
+    dispatch_group_t group=dispatch_group_create();
+    for(AVURLAsset *asset in assets) {
+        dispatch_group_enter(group);
+        [asset loadValuesAsynchronouslyForKeys:@[@"tracks",@"duration"] completionHandler:^{ dispatch_group_leave(group); }];
+    }
+    dispatch_group_notify(group,dispatch_get_main_queue(),^{
+        AVMutableComposition *composition=[AVMutableComposition composition];
+        AVMutableCompositionTrack *video=[composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+        AVMutableCompositionTrack *audio=[composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
+        CGSize render=CGSizeMake(1920,1080); BOOL hasVideo=NO; NSError *insertError=nil;
+        for(NSUInteger i=0;i<assets.count;i++) {
+            AVURLAsset *asset=assets[i];
+            AVAssetTrack *v=[[asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
+            AVAssetTrack *a=[[asset tracksWithMediaType:AVMediaTypeAudio] firstObject];
+            double sourceIn=sourceIns[i].doubleValue;
+            double sourceDuration=MIN(sourceDurations[i].doubleValue,MAX(0.0,CMTimeGetSeconds(asset.duration)-sourceIn));
+            if(!isfinite(sourceDuration)||sourceDuration<=0.02) continue;
+            CMTimeRange range=CMTimeRangeMake(CMTimeMakeWithSeconds(sourceIn,600),CMTimeMakeWithSeconds(sourceDuration,600));
+            CMTime at=CMTimeMakeWithSeconds(starts[i].doubleValue/scale,600);
+            if(v) {
+                if(!hasVideo && v.naturalSize.width>0 && v.naturalSize.height>0) { render=CGSizeMake(fabs(v.naturalSize.width),fabs(v.naturalSize.height)); hasVideo=YES; }
+                if(![video insertTimeRange:range ofTrack:v atTime:at error:&insertError]) break;
+            }
+            if(a) { NSError *audioError=nil; [audio insertTimeRange:range ofTrack:a atTime:at error:&audioError]; if(audioError && !insertError) insertError=audioError; }
+        }
+        if(insertError) { self.projectStatus.stringValue=[NSString stringWithFormat:@"Export assembly failed: %@",insertError.localizedDescription]; NSBeep(); return; }
+        CMTime total=kCMTimeZero;
+        for(NSUInteger i=0;i<starts.count;i++) { CMTime end=CMTimeMakeWithSeconds((starts[i].doubleValue+widths[i].doubleValue)/scale,600); if(CMTimeCompare(end,total)>0) total=end; }
+        if(CMTimeCompare(total,kCMTimeZero)<=0) { self.projectStatus.stringValue=@"Nothing to export."; return; }
+        AVMutableVideoComposition *vc=[AVMutableVideoComposition videoComposition];
+        vc.renderSize=render; vc.frameDuration=CMTimeMake(d,n);
+        if(hasVideo) {
+            AVMutableVideoCompositionInstruction *instruction=[AVMutableVideoCompositionInstruction videoCompositionInstruction];
+            instruction.timeRange=CMTimeRangeMake(kCMTimeZero,total);
+            AVMutableVideoCompositionLayerInstruction *layer=[AVMutableVideoCompositionLayerInstruction videoCompositionLayerInstructionWithAssetTrack:video];
+            instruction.layerInstructions=@[layer]; vc.instructions=@[instruction];
+        }
+        AVAssetExportSession *exporter=[[AVAssetExportSession alloc] initWithAsset:composition presetName:AVAssetExportPresetHighestQuality];
+        if(!exporter) { self.projectStatus.stringValue=@"This timeline cannot be exported with the selected media."; NSBeep(); return; }
+        exporter.outputURL=outputURL; exporter.outputFileType=AVFileTypeQuickTimeMovie; exporter.shouldOptimizeForNetworkUse=YES;
+        if(hasVideo) exporter.videoComposition=vc;
+        self.projectStatus.stringValue=@"Exporting movie…";
+        [exporter exportAsynchronouslyWithCompletionHandler:^{
+            dispatch_async(dispatch_get_main_queue(),^{
+                if(exporter.status==AVAssetExportSessionStatusCompleted) self.projectStatus.stringValue=[NSString stringWithFormat:@"Export complete: %@",outputURL.lastPathComponent];
+                else self.projectStatus.stringValue=[NSString stringWithFormat:@"Export failed: %@",exporter.error.localizedDescription ?: @"Unknown error"];
+            });
+        }];
+    });
+}
+
 - (void)togglePlayback:(id)sender { (void)sender; if(self.player.rate>0) [self.player pause]; else [self.player play]; }
 
 - (void)showEditor:(id)sender {
