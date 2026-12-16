@@ -28,7 +28,7 @@ static void NFXWriteDiagnostic(NSString *message) {
         }
         if(![[NSFileManager defaultManager] fileExistsAtPath:path])
             [[NSFileManager defaultManager] createFileAtPath:path contents:[NSData data] attributes:nil];
-        NSString *timestamp=[NSISO8601DateFormatter new].stringFromDate(NSDate.date);
+        NSString *timestamp=[[NSISO8601DateFormatter new] stringFromDate:[NSDate date]];
         NSString *line=[NSString stringWithFormat:@"%@ %@\n",timestamp,message ?: @""];
         NSFileHandle *handle=[NSFileHandle fileHandleForWritingAtPath:path];
         [handle seekToEndOfFile];
