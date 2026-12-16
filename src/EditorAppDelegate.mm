@@ -759,7 +759,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.projectFrameRate = (NSInteger)llround(value.doubleValue);
     if ([value isEqualToString:@"23.976"]) self.projectFrameRate = 24;
     if ([value isEqualToString:@"29.97"]) self.projectFrameRate = 30;
-    for (NSView *view in self.timeline.subviews) {
+    for (NSView *view in [self.timeline.subviews copy]) {
         if ([view isKindOfClass:[NSTextField class]] && view.tag == 901) {
             ((NSTextField *)view).stringValue = [NSString stringWithFormat:@"Sequence: %@ fps  •  Source clips retain their original frame rates", value];
         }
@@ -787,7 +787,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 }
 
 - (void)rebuildMediaLibrary {
-    for (NSView *view in self.mediaList.subviews) [view removeFromSuperview];
+    for (NSView *view in [self.mediaList.subviews copy]) [view removeFromSuperview];
     CGFloat y = MAX(0, (CGFloat)self.mediaItems.count * 34);
     for (NSInteger i = 0; i < (NSInteger)self.mediaItems.count; i++) {
         NSURL *url = self.mediaItems[i];
@@ -861,7 +861,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 - (void)rebuildTimeline {
     NFXLog(@"TIMELINE_REBUILD clip_count=%lu",(unsigned long)self.timelineItems.count);
     __weak typeof(self) weakSelf = self;
-    for (NSView *view in self.clipList.subviews) [view removeFromSuperview];
+    for (NSView *view in [self.clipList.subviews copy]) [view removeFromSuperview];
     CGFloat storylineEnd=0;
     for(NSUInteger i=0;i<self.clipOffsets.count && i<self.clipWidths.count;i++)
         storylineEnd=MAX(storylineEnd,self.clipOffsets[i].doubleValue+self.clipWidths[i].doubleValue);
