@@ -804,6 +804,99 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     open.canChooseFiles=YES;
     return [open runModal]==NSModalResponseOK ? open.URL : nil;
 }
+- (NSDictionary *)serializedAudioTrackVolumes {
+    NSMutableDictionary *values=[NSMutableDictionary dictionary];
+    for(NSInteger i=0;i<self.audioTrackCount;i++) {
+        NSInteger track=NFXAudioTrackIndex(i);
+        values[[NSString stringWithFormat:@"%ld",(long)track]]=self.audioTrackVolumes[@(track)] ?: @0.82;
+    }
+    return values;
+}
+- (NSDictionary *)serializedAudioTrackPans {
+    NSMutableDictionary *values=[NSMutableDictionary dictionary];
+    for(NSInteger i=0;i<self.audioTrackCount;i++) {
+        NSInteger track=NFXAudioTrackIndex(i);
+        values[[NSString stringWithFormat:@"%ld",(long)track]]=self.audioTrackPans[@(track)] ?: @0.0;
+    }
+    return values;
+}
+- (NSMutableDictionary<NSNumber *,NSNumber *> *)audioTrackSettingsFromJSON:(id)value defaultValue:(double)defaultValue {
+    NSMutableDictionary *settings=[NSMutableDictionary dictionary];
+    for(NSInteger i=0;i<self.audioTrackCount;i++) {
+        NSInteger track=NFXAudioTrackIndex(i);
+        NSNumber *number=[value isKindOfClass:[NSDictionary class]] && [value[[NSString stringWithFormat:@"%ld",(long)track]] isKindOfClass:[NSNumber class]]
+            ? value[[NSString stringWithFormat:@"%ld",(long)track]] : @(defaultValue);
+        double limit=defaultValue==0.0 ? 1.0 : 1.0;
+        (void)limit;
+        settings[@(track)]=@(defaultValue==0.0 ? MIN(1.0,MAX(-1.0,number.doubleValue)) : MIN(1.0,MAX(0.0,number.doubleValue)));
+    }
+    return settings;
+}
+- (NSArray<NSDictionary *> *)audioMixerTrackDescriptors {
+    NSMutableArray *tracks=[NSMutableArray arrayWithCapacity:self.audioTrackCount];
+    for(NSInteger i=0;i<self.audioTrackCount;i++) {
+        NSInteger track=NFXAudioTrackIndex(i);
+        [tracks addObject:@{@"trackIndex":@(track),@"name":NFXTrackName(track),
+                            @"volume":self.audioTrackVolumes[@(track)] ?: @0.82,
+                            @"pan":self.audioTrackPans[@(track)] ?: @0.0}];
+    }
+    return tracks;
+}
+- (void)addVideoTrack:(id)sender {
+    (void)sender;
+    if(self.videoTrackCount>=8) { self.projectStatus.stringValue=@"The timeline supports up to eight video tracks."; return; }
+    self.videoTrackCount++;
+    [self rebuildTrackPopup];
+    [self rebuildTimeline];
+    if(self.mixerView) [self.mixerView setAudioTracks:[self audioMixerTrackDescriptors]];
+}
+- (void)addAudioTrack:(id)sender {
+    (void)sender;
+    if(self.audioTrackCount>=8) { self.projectStatus.stringValue=@"The timeline supports up to eight audio tracks."; return; }
+    NSInteger newTrack=NFXAudioTrackIndex(self.audioTrackCount);
+    self.audioTrackCount++;
+    self.audioTrackVolumes[@(newTrack)]=@0.82;
+    self.audioTrackPans[@(newTrack)]=@0.0;
+    [self rebuildTrackPopup];
+    [self rebuildTimeline];
+    if(self.mixerView) [self.mixerView setAudioTracks:[self audioMixerTrackDescriptors]];
+}
+- (void)rebuildTrackPopup {
+    if(!self.trackPopup) return;
+    NSInteger selectedIndex=self.selectedTimelineClipID ? [self.clipIdentifiers indexOfObject:self.selectedTimelineClipID] : NSNotFound;
+    NSInteger currentTrack=selectedIndex==NSNotFound ? -1 : self.clipTrackIndices[selectedIndex].integerValue;
+    [self.trackPopup removeAllItems];
+    self.trackPopup.addsItemsToMenu=YES;
+    if(currentTrack<0) {
+        [self.trackPopup addItemWithTitle:@"TRACK"];
+        self.trackPopup.lastItem.enabled=NO;
+        return;
+    }
+    NSInteger count=NFXIsAudioTrack(currentTrack) ? self.audioTrackCount : self.videoTrackCount;
+    for(NSInteger ordinal=0;ordinal<count;ordinal++) {
+        NSInteger track=NFXIsAudioTrack(currentTrack) ? NFXAudioTrackIndex(ordinal) : NFXVideoTrackIndex(ordinal);
+        [self.trackPopup addItemWithTitle:NFXTrackName(track)];
+        self.trackPopup.lastItem.tag=(NSInteger)track;
+    }
+    for(NSMenuItem *item in self.trackPopup.itemArray) if(item.tag==currentTrack) { [self.trackPopup selectItem:item]; break; }
+}
+- (void)routeSelectedClipToTrack:(id)sender {
+    NSNumber *identifier=self.selectedTimelineClipID;
+    NSUInteger index=identifier ? [self.clipIdentifiers indexOfObject:identifier] : NSNotFound;
+    NSInteger targetTrack=[sender isKindOfClass:[NSMenuItem class]] ? ((NSMenuItem *)sender).tag : self.trackPopup.selectedTag;
+    if(index==NSNotFound || targetTrack<0 || targetTrack>15 ||
+       NFXIsAudioTrack(targetTrack)!=NFXIsAudioTrack(self.clipTrackIndices[index].integerValue)) {
+        [self rebuildTrackPopup];
+        return;
+    }
+    if(self.clipTrackIndices[index].integerValue==targetTrack) return;
+    self.clipTrackIndices[index]=@(targetTrack);
+    if(![self commitTimelineArraysToEngine:NO]) { self.projectStatus.stringValue=@"Could not move the selected clip to that track."; return; }
+    [self normalizeMagneticStoryline];
+    [self rebuildTrackPopup];
+    self.projectStatus.stringValue=[NSString stringWithFormat:@"Moved clip to %@",NFXTrackName(targetTrack)];
+}
+
 - (void)saveProject:(id)sender {
     (void)sender;
     if(self.timelineItems.count!=self.clipSourceIns.count || self.timelineItems.count!=self.clipSourceDurations.count || self.timelineItems.count!=self.clipTrackIndices.count || self.timelineItems.count!=self.clipLinkedIdentifiers.count || self.timelineItems.count!=self.clipOffsets.count) {
