@@ -23,6 +23,7 @@ struct Clip {
     int64_t sourceOut{0};
     double playbackRate{1.0};
     bool enabled{true};
+    int32_t trackIndex{0};
     int64_t duration() const noexcept { return std::max<int64_t>(0, sourceOut - sourceIn); }
     int64_t timelineEnd() const noexcept { return timelineStart + static_cast<int64_t>(duration() / std::max(0.000001, playbackRate)); }
 };
@@ -33,7 +34,7 @@ public:
     const Rational& frameRate() const noexcept { return frameRate_; }
     void setFrameRate(Rational rate);
     const std::vector<Clip>& clips() const noexcept { return clips_; }
-    uint64_t insert(std::string source, int64_t sourceDurationFrames, int64_t timelineStart = -1);
+    uint64_t insert(std::string source, int64_t sourceDurationFrames, int64_t timelineStart = -1, int32_t trackIndex = 0);
     bool replaceAll(std::vector<Clip> clips, bool createUndoSnapshot = true);
     bool split(uint64_t clipId, int64_t timelineFrame);
     bool trimLeft(uint64_t clipId, int64_t newTimelineStart);
