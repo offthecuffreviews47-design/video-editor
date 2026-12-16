@@ -13,7 +13,7 @@ A native macOS nonlinear video editor, built in working, testable milestones.
 - Import multiple video, audio, and still-image files into the media library.
 - Select an imported video to open it in the native AVKit viewer and play it.
 - Detach a video clip’s audio without moving the video: choose Edit → Detach/Reattach Audio for Selected Video Clip. The detached audio appears on a separate lane with a waveform.
-- Build and play a sequential AVFoundation composition from timeline media using the selected sequence frame duration; video and audio tracks are assembled asynchronously after media metadata loads.
+- Build and play a sequential AVFoundation composition from timeline media using the selected sequence frame duration; video and audio tracks are assembled asynchronously after media metadata loads. The timeline playhead follows playback and auto-scrolls to remain visible.
 - Include a standalone C++20 frame-based timeline core with rational frame rates, clip source ranges, split, trim, move, ripple-delete, duration calculation, and undo/redo history.
 - Choose a project frame-rate setting: 23.976, 24, 25, 29.97, 30, 50, 59.94, or 60 fps.
 - Source files remain at their original media frame rates; project frame rate is a separate sequence setting.
@@ -27,7 +27,7 @@ The timeline UI is connected to a frame-based editing core. Primary-storyline cl
 ## Product roadmap
 1. Project document model: save/open projects, media relinking, sequence settings and exact rational frame rates. (Initial implementation complete.)
 2. Timeline engine: real clip instances, source in/out points, track routing, snapping, blade, ripple/roll/slip/slide edits, undo/redo. (Primary-storyline split, trim, move, ripple-delete, roll, slip, slide, undo/redo, snapping, and linked audio detachment with waveform display are implemented; secondary video overlays remain.)
-3. Playback engine: AVMutableComposition-based sequence playback with selected sequence frame duration and mixed source frame rates. (Initial sequence playback is implemented; playback polish and track mixing remain.)
+3. Playback engine: AVMutableComposition-based sequence playback with selected sequence frame duration and mixed source frame rates. (Initial sequence playback and a playback-following, auto-scrolling playhead are implemented; track mixing and further playback polish remain.)
 4. Export: frame-accurate video/audio render pipeline, codecs, resolution and frame-rate controls.
 5. Audio engine: functional multichannel mixer, track faders/pan, buses, sends, inserts, automation and meters shared by playback/export.
 6. Color grading, scopes, effects, transitions, titles, generators, proxies and background rendering.
