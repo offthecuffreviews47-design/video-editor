@@ -172,6 +172,14 @@ static nocturne::Rational NFXFrameRate(NSString *value) {
 static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     return [NSColor colorWithCalibratedRed:r green:g blue:b alpha:1.0];
 }
+static BOOL NFXIsAudioTrack(NSInteger trackIndex) { return (trackIndex%2)==1; }
+static NSInteger NFXAudioTrackIndex(NSInteger ordinal) { return ordinal*2+1; }
+static NSInteger NFXVideoTrackIndex(NSInteger ordinal) { return ordinal*2; }
+static NSString *NFXTrackName(NSInteger trackIndex) {
+    if(trackIndex==0) return @"Primary Video";
+    if(NFXIsAudioTrack(trackIndex)) return [NSString stringWithFormat:@"Audio %ld",(long)((trackIndex+1)/2)];
+    return [NSString stringWithFormat:@"Video %ld",(long)(trackIndex/2+1)];
+}
 
 
 
@@ -561,6 +569,14 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 - (void)beginSequenceTimeObservation;
 - (void)beginPreviewTimeObservationForURL:(NSURL *)url;
 - (void)updateTimelinePlayheadAtX:(CGFloat)x;
+- (void)addVideoTrack:(id)sender;
+- (void)addAudioTrack:(id)sender;
+- (void)rebuildTrackPopup;
+- (void)routeSelectedClipToTrack:(id)sender;
+- (NSDictionary *)serializedAudioTrackVolumes;
+- (NSDictionary *)serializedAudioTrackPans;
+- (NSMutableDictionary<NSNumber *,NSNumber *> *)audioTrackSettingsFromJSON:(id)value defaultValue:(double)defaultValue;
+- (NSArray<NSDictionary *> *)audioMixerTrackDescriptors;
 @end
 
 @implementation EditorAppDelegate
