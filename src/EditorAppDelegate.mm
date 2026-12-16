@@ -3,6 +3,7 @@
 #import "TimelineEngine.h"
 #import <AVKit/AVKit.h>
 #import <AVFoundation/AVFoundation.h>
+#import <AudioToolbox/AudioToolbox.h>
 #import <math.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <string.h>
@@ -1089,22 +1090,21 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     if(index==NSNotFound) { self.projectStatus.stringValue=@"Select a video clip before detaching its audio."; NSBeep(); return; }
     if(self.clipTrackIndices[index].integerValue==1) {
         uint64_t linked=self.clipLinkedIdentifiers[index].unsignedLongLongValue;
-        if(linked==0 || !_timelineEngine.removeClip(identifier.unsignedLongLongValue)) { self.projectStatus.stringValue=@"This audio clip is not linked to a video clip."; NSBeep(); return; }
+        if(linked==0 || !_timelineEngine.removeLinkedClips(linked)) { self.projectStatus.stringValue=@"This audio clip is not linked to a video clip."; NSBeep(); return; }
         self.selectedTimelineClipID=@(linked);
         [self normalizeMagneticStoryline];
         self.projectStatus.stringValue=@"Audio reattached to its video clip";
         return;
     }
     uint64_t selectedID=identifier.unsignedLongLongValue;
-    for(NSUInteger i=0;i<self.clipLinkedIdentifiers.count;i++) {
-        if(self.clipLinkedIdentifiers[i].unsignedLongLongValue==selectedID) {
-            uint64_t detachedID=self.clipIdentifiers[i].unsignedLongLongValue;
-            if(_timelineEngine.removeClip(detachedID)) {
-                [self normalizeMagneticStoryline];
-                self.projectStatus.stringValue=@"Audio reattached to its video clip";
-            }
-            return;
+    BOOL hasDetachedAudio=NO;
+    for(NSNumber *linkedID in self.clipLinkedIdentifiers) if(linkedID.unsignedLongLongValue==selectedID) { hasDetachedAudio=YES; break; }
+    if(hasDetachedAudio) {
+        if(_timelineEngine.removeLinkedClips(selectedID)) {
+            [self normalizeMagneticStoryline];
+            self.projectStatus.stringValue=@"Audio reattached to its video clip";
         }
+        return;
     }
     NSURL *url=self.timelineItems[index];
     AVURLAsset *asset=[AVURLAsset URLAssetWithURL:url options:nil];
