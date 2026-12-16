@@ -1166,18 +1166,21 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     return _timelineEngine.replaceAll(std::move(clips),!resetUndoHistory);
 }
 - (void)insertURLToTimeline:(NSURL *)url duration:(double)seconds atIndex:(NSUInteger)index {
-    if(!url.isFileURL || !isfinite(seconds) || seconds<=0) return;
-    NSMutableArray<NSNumber *> *primaryIndices=[NSMutableArray array];
-    for(NSUInteger i=0;i<self.clipTrackIndices.count;i++) if(self.clipTrackIndices[i].integerValue==0) [primaryIndices addObject:@(i)];
-    index=MIN(index,primaryIndices.count);
+    [self insertURLToTimeline:url duration:seconds atIndex:index trackIndex:0];
+}
+- (void)insertURLToTimeline:(NSURL *)url duration:(double)seconds atIndex:(NSUInteger)index trackIndex:(NSInteger)trackIndex {
+    if(!url.isFileURL || !isfinite(seconds) || seconds<=0 || trackIndex<0 || trackIndex>15) return;
+    NSMutableArray<NSNumber *> *laneIndices=[NSMutableArray array];
+    for(NSUInteger i=0;i<self.clipTrackIndices.count;i++) if(self.clipTrackIndices[i].integerValue==trackIndex) [laneIndices addObject:@(i)];
+    index=MIN(index,laneIndices.count);
     double fps=_timelineEngine.frameRate().value();
     int64_t durationFrames=MAX((int64_t)1,(int64_t)llround(seconds*fps));
     int64_t start=-1;
-    if(index<primaryIndices.count) {
-        NSUInteger arrayIndex=primaryIndices[index].unsignedIntegerValue;
+    if(index<laneIndices.count) {
+        NSUInteger arrayIndex=laneIndices[index].unsignedIntegerValue;
         start=(int64_t)llround(MAX(0.0,(self.clipOffsets[arrayIndex].doubleValue-4.0)/MAX(1.0,self.timelinePixelsPerSecond))*fps);
     }
-    uint64_t identifier=_timelineEngine.insert(std::string(url.absoluteString.UTF8String ?: ""),durationFrames,start,0);
+    uint64_t identifier=_timelineEngine.insert(std::string(url.absoluteString.UTF8String ?: ""),durationFrames,start,(int32_t)trackIndex);
     if(identifier==0) {
         self.projectStatus.stringValue=[NSString stringWithFormat:@"Could not add %@ to the timeline.",url.lastPathComponent];
         return;
@@ -1187,23 +1190,29 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     self.selectedTimelineClipID=@(identifier);
     self.selectedClip=[@{@"url":url,@"id":self.selectedTimelineClipID,@"index":@([self.clipIdentifiers indexOfObject:self.selectedTimelineClipID])} mutableCopy];
     [self normalizeMagneticStoryline];
-    self.projectStatus.stringValue=[NSString stringWithFormat:@"Added %@ to primary storyline",url.lastPathComponent];
+    self.projectStatus.stringValue=[NSString stringWithFormat:@"Added %@ to %@",url.lastPathComponent,NFXTrackName(trackIndex)];
 }
 - (void)insertDroppedURLs:(NSArray<NSURL *> *)urls atPoint:(NSPoint)point {
-    NFXLog(@"TIMELINE_DROP_BEGIN count=%lu point=%.1f,%.1f",(unsigned long)urls.count,point.x,point.y);
+    [self insertDroppedURLs:urls atPoint:point trackIndex:0];
+}
+- (void)insertDroppedURLs:(NSArray<NSURL *> *)urls atPoint:(NSPoint)point trackIndex:(NSInteger)trackIndex {
+    NFXLog(@"TIMELINE_DROP_BEGIN count=%lu track=%ld point=%.1f,%.1f",(unsigned long)urls.count,(long)trackIndex,point.x,point.y);
     CGFloat x=MAX(0,point.x-124);
-    NSMutableArray<NSNumber *> *primaryIndices=[NSMutableArray array];
-    for(NSUInteger i=0;i<self.clipTrackIndices.count;i++) if(self.clipTrackIndices[i].integerValue==0) [primaryIndices addObject:@(i)];
+    NSMutableArray<NSNumber *> *laneIndices=[NSMutableArray array];
+    for(NSUInteger i=0;i<self.clipTrackIndices.count;i++) if(self.clipTrackIndices[i].integerValue==trackIndex) [laneIndices addObject:@(i)];
     NSUInteger index=0;
-    while(index<primaryIndices.count) {
-        NSUInteger arrayIndex=primaryIndices[index].unsignedIntegerValue;
+    while(index<laneIndices.count) {
+        NSUInteger arrayIndex=laneIndices[index].unsignedIntegerValue;
         CGFloat midpoint=self.clipOffsets[arrayIndex].doubleValue+self.clipWidths[arrayIndex].doubleValue*0.5;
         if(x<midpoint) break;
         index++;
     }
-    [self loadAndInsertDroppedURLs:urls atIndex:index offset:0];
+    [self loadAndInsertDroppedURLs:urls atTrackIndex:trackIndex atIndex:index offset:0];
 }
 - (void)loadAndInsertDroppedURLs:(NSArray<NSURL *> *)urls atIndex:(NSUInteger)index offset:(NSUInteger)offset {
+    [self loadAndInsertDroppedURLs:urls atTrackIndex:0 atIndex:index offset:offset];
+}
+- (void)loadAndInsertDroppedURLs:(NSArray<NSURL *> *)urls atTrackIndex:(NSInteger)trackIndex atIndex:(NSUInteger)index offset:(NSUInteger)offset {
     if(offset>=urls.count) { NFXLog(@"TIMELINE_DROP_COMPLETE"); return; }
     NSURL *url=urls[offset];
     NFXLog(@"TIMELINE_DROP_MEDIA offset=%lu extension=%@",(unsigned long)offset,url.pathExtension.lowercaseString);
@@ -1214,11 +1223,11 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
             NFXLog(@"TIMELINE_DROP_MEDIA_FAILED offset=%lu error=%@",(unsigned long)offset,error.localizedDescription);
             self.projectStatus.stringValue=[NSString stringWithFormat:@"Could not add %@: %@",url.lastPathComponent,error.localizedDescription];
         } else {
-            [self insertURLToTimeline:url duration:seconds atIndex:index];
+            [self insertURLToTimeline:url duration:seconds atIndex:index trackIndex:trackIndex];
             NFXLog(@"TIMELINE_DROP_MEDIA_INSERTED offset=%lu index=%lu duration=%.3f",(unsigned long)offset,(unsigned long)index,seconds);
             nextIndex=index+1;
         }
-        [self loadAndInsertDroppedURLs:urls atIndex:nextIndex offset:offset+1];
+        [self loadAndInsertDroppedURLs:urls atTrackIndex:trackIndex atIndex:nextIndex offset:offset+1];
     }];
 }
 - (void)normalizeMagneticStoryline {
