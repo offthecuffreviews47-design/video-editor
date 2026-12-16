@@ -383,7 +383,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.initialWidth=self.frame.size.width;
     CGFloat local=[self convertPoint:e.locationInWindow fromView:nil].x;
     self.trimEdge = local < 10 ? -1 : ((self.initialWidth-local) < 10 ? 1 : 0);
-    if(self.trimEdge==-1 && (event.modifierFlags & NSEventModifierFlagOption)) self.trimEdge=-2;
+    if(self.trimEdge==-1 && (e.modifierFlags & NSEventModifierFlagOption)) self.trimEdge=-2;
     self.trim = self.trimEdge != 0;
 }
 - (void)mouseDragged:(NSEvent *)e {
