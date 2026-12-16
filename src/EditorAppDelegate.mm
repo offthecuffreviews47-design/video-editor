@@ -1110,7 +1110,15 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         NFXClipView *clip=[[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue,3,self.clipWidths[i].doubleValue,132)];
         __weak NFXClipView *weakClip=clip;
         clip.onZoom=^(CGFloat magnification,NSPoint point) { [weakSelf zoomTimelineByFactor:exp(magnification)]; };
-        clip.onSelect=^{ weakSelf.selectedClip=[@{@"url":url,@"index":@(i)} mutableCopy]; weakSelf.projectStatus.stringValue=[NSString stringWithFormat:@"Selected clip: %@",url.lastPathComponent]; for(NSView *v in lane.subviews) if([v isKindOfClass:[NFXClipView class]]) { NFXClipView *cv=(NFXClipView *)v; cv.selected=(cv==weakClip); [cv setNeedsDisplay:YES]; } };
+        NSNumber *clipIdentifier=self.clipIdentifiers[i];
+        clip.onSelect=^{
+            EditorAppDelegate *editor=weakSelf;
+            NFXDropView *activeLane=weakLane;
+            if(!editor || !activeLane) return;
+            editor.selectedClip=[@{@"url":url,@"id":clipIdentifier,@"index":@(i)} mutableCopy];
+            editor.projectStatus.stringValue=[NSString stringWithFormat:@"Selected clip: %@",url.lastPathComponent];
+            for(NSView *view in [activeLane.subviews copy]) if([view isKindOfClass:[NFXClipView class]]) { NFXClipView *clipView=(NFXClipView *)view; clipView.selected=(clipView==weakClip); [clipView setNeedsDisplay:YES]; }
+        };
         clip.onChange=^(CGFloat x,CGFloat width,CGFloat dx,NSInteger edge) {
             if(edge<0) {
                 double delta=dx/weakSelf.timelinePixelsPerSecond;
@@ -1138,11 +1146,15 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
                 NSMutableArray<NSNumber *> *order=[NSMutableArray array];
                 for(NSUInteger k=0;k<weakSelf.timelineItems.count;k++) [order addObject:@(k)];
                 [order sortUsingComparator:^NSComparisonResult(NSNumber *a,NSNumber *b) { return [weakSelf.clipOffsets[a.unsignedIntegerValue] compare:weakSelf.clipOffsets[b.unsignedIntegerValue]]; }];
-                NSMutableArray *items=[NSMutableArray array], *widths=[NSMutableArray array], *offsets=[NSMutableArray array], *ins=[NSMutableArray array], *durations=[NSMutableArray array]; NSUInteger newIndex=0;
-                for(NSUInteger k=0;k<order.count;k++) { NSUInteger old=order[k].unsignedIntegerValue; if(old==(NSUInteger)i) newIndex=k; [items addObject:weakSelf.timelineItems[old]]; [widths addObject:weakSelf.clipWidths[old]]; [offsets addObject:weakSelf.clipOffsets[old]]; [ins addObject:weakSelf.clipSourceIns[old]]; [durations addObject:weakSelf.clipSourceDurations[old]]; }
-                weakSelf.timelineItems=items; weakSelf.clipWidths=widths; weakSelf.clipOffsets=offsets; weakSelf.clipSourceIns=ins; weakSelf.clipSourceDurations=durations;
-                weakSelf.selectedClip=[@{@"url":url,@"index":@(newIndex)} mutableCopy];
-            } else { weakSelf.selectedClip=[@{@"url":url,@"index":@(i)} mutableCopy]; }
+                NSMutableArray *items=[NSMutableArray array], *widths=[NSMutableArray array], *offsets=[NSMutableArray array], *ins=[NSMutableArray array], *durations=[NSMutableArray array], *identifiers=[NSMutableArray array]; NSUInteger newIndex=0;
+                for(NSUInteger k=0;k<order.count;k++) { NSUInteger old=order[k].unsignedIntegerValue; if(old==(NSUInteger)i) newIndex=k; [items addObject:weakSelf.timelineItems[old]]; [widths addObject:weakSelf.clipWidths[old]]; [offsets addObject:weakSelf.clipOffsets[old]]; [ins addObject:weakSelf.clipSourceIns[old]]; [durations addObject:weakSelf.clipSourceDurations[old]]; [identifiers addObject:weakSelf.clipIdentifiers[old]]; }
+                weakSelf.timelineItems=items; weakSelf.clipWidths=widths; weakSelf.clipOffsets=offsets; weakSelf.clipSourceIns=ins; weakSelf.clipSourceDurations=durations; weakSelf.clipIdentifiers=identifiers;
+                weakSelf.selectedClip=[@{@"url":url,@"id":clipIdentifier,@"index":@(newIndex)} mutableCopy];
+                if(![weakSelf commitTimelineArraysToEngine:NO]) {
+                    weakSelf.projectStatus.stringValue=@"Could not commit this timeline edit.";
+                    NFXLog(@"TIMELINE_MODEL_COMMIT_FAILED operation=move_or_trim");
+                }
+            } else { weakSelf.selectedClip=[@{@"url":url,@"id":clipIdentifier,@"index":@(i)} mutableCopy]; }
             [weakSelf normalizeMagneticStoryline];
         };
         clip.wantsLayer=YES;
@@ -1239,7 +1251,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.projectStatus.stringValue=[NSString stringWithFormat:@"Playhead • %@ • %.2f sec",url.lastPathComponent,sourceTime];
 }
 
-- (void)selectTimelineClip:(NSButton *)sender { if(sender.tag>=0 && sender.tag<(NSInteger)self.timelineItems.count) { self.selectedClip=[@{@"url":self.timelineItems[sender.tag]} mutableCopy]; self.projectStatus.stringValue=[self.timelineItems[sender.tag] lastPathComponent]; } }
+- (void)selectTimelineClip:(NSButton *)sender { if(sender.tag>=0 && sender.tag<(NSInteger)self.timelineItems.count) { self.selectedClip=[@{@"url":self.timelineItems[sender.tag],@"id":self.clipIdentifiers[sender.tag],@"index":@(sender.tag)} mutableCopy]; self.projectStatus.stringValue=[self.timelineItems[sender.tag] lastPathComponent]; } }
 
 - (void)playSequence:(id)sender {
     (void)sender;
