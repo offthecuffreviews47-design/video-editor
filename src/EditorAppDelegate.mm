@@ -751,7 +751,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     if([self.frameRatePopup itemTitles].count && [[self.frameRatePopup itemTitles] containsObject:fps])
         [self.frameRatePopup selectItemWithTitle:fps];
     [self changeFrameRate:nil];
-    if(![self commitTimelineArraysToEngine]) {
+    if(![self commitTimelineArraysToEngine:YES]) {
         self.projectStatus.stringValue=@"Could not open project: timeline model is invalid.";
         return;
     }
@@ -836,7 +836,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         [self.clipOffsets addObject:@(4.0+((double)clip.timelineStart/fps)*self.timelinePixelsPerSecond)];
     }
 }
-- (BOOL)commitTimelineArraysToEngine {
+- (BOOL)commitTimelineArraysToEngine:(BOOL)resetUndoHistory {
     NSUInteger count=self.timelineItems.count;
     if(count!=self.clipIdentifiers.count || count!=self.clipSourceIns.count || count!=self.clipSourceDurations.count) return NO;
     double fps=_timelineEngine.frameRate().value();
@@ -862,7 +862,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         clips.push_back({identifier,std::string(url.absoluteString.UTF8String ?: ""),timelineStart,sourceIn,sourceIn+sourceDuration,1.0,true});
         timelineStart+=sourceDuration;
     }
-    return _timelineEngine.replaceAll(std::move(clips));
+    return _timelineEngine.replaceAll(std::move(clips),!resetUndoHistory);
 }
 - (void)insertURLToTimeline:(NSURL *)url duration:(double)seconds atIndex:(NSUInteger)index {
     if(!url.isFileURL || !isfinite(seconds) || seconds<=0) return;
