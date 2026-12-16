@@ -628,6 +628,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSMenuItem *openProject=[[NSMenuItem alloc] initWithTitle:@"Open Project…" action:@selector(openProject:) keyEquivalent:@"o"]; openProject.keyEquivalentModifierMask=NSEventModifierFlagCommand; openProject.target=self; [fm addItem:openProject];
     NSMenuItem *saveProject=[[NSMenuItem alloc] initWithTitle:@"Save Project" action:@selector(saveProject:) keyEquivalent:@"s"]; saveProject.keyEquivalentModifierMask=NSEventModifierFlagCommand; saveProject.target=self; [fm addItem:saveProject];
     NSMenuItem *imp=[[NSMenuItem alloc] initWithTitle:@"Import Media…" action:@selector(importMedia:) keyEquivalent:@"i"]; imp.keyEquivalentModifierMask=NSEventModifierFlagCommand; imp.target=self; [fm addItem:imp];
+    NSMenuItem *relink=[[NSMenuItem alloc] initWithTitle:@"Relink Selected Media…" action:@selector(relinkSelectedMedia:) keyEquivalent:@""]; relink.target=self; [fm addItem:relink];
     NSMenuItem *diagnostics=[[NSMenuItem alloc] initWithTitle:@"Open Diagnostic Log" action:@selector(openDiagnosticLog:) keyEquivalent:@""]; diagnostics.target=self; [fm addItem:diagnostics];
     [fm addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"]; file.submenu=fm; [main addItem:file];
     NSMenuItem *edit=[[NSMenuItem alloc] initWithTitle:@"Edit" action:nil keyEquivalent:@""]; NSMenu *em=[[NSMenu alloc] initWithTitle:@"Edit"];
@@ -772,7 +773,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSUInteger missing=0;
     for(NSURL *mediaURL in self.mediaItems) if(![[NSFileManager defaultManager] fileExistsAtPath:mediaURL.path]) missing++;
     self.projectStatus.stringValue=missing
-        ? [NSString stringWithFormat:@"Project opened with %lu missing media item(s); relink is a future step.",(unsigned long)missing]
+        ? [NSString stringWithFormat:@"Project opened with %lu missing item(s). Select a missing item, then choose File > Relink Selected Media…",(unsigned long)missing]
         : [NSString stringWithFormat:@"Project opened: %@ • %lu clip(s)",url.lastPathComponent,(unsigned long)timeline.count];
     NFXLog(@"PROJECT_OPENED clips=%lu media=%lu missing=%lu",(unsigned long)timeline.count,(unsigned long)media.count,(unsigned long)missing);
 }
@@ -1024,12 +1025,55 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         y -= 34;
         NFXMediaDragView *item = [[NFXMediaDragView alloc] initWithFrame:NSMakeRect(2, y, 204, 30)];
         item.mediaURL = url;
-        item.displayTitle = url.lastPathComponent;
+        BOOL mediaExists=[[NSFileManager defaultManager] fileExistsAtPath:url.path];
+        item.displayTitle = mediaExists ? url.lastPathComponent : [@"MISSING • " stringByAppendingString:url.lastPathComponent];
         item.toolTip = url.path;
-        item.onSelect = ^{ self.selectedMediaURL=url; self.projectStatus.stringValue=[NSString stringWithFormat:@"Selected: %@",url.lastPathComponent]; [self playMediaURL:url]; };
+        item.onSelect = ^{
+            self.selectedMediaURL=url;
+            if([[NSFileManager defaultManager] fileExistsAtPath:url.path]) {
+                self.projectStatus.stringValue=[NSString stringWithFormat:@"Selected: %@",url.lastPathComponent];
+                [self playMediaURL:url];
+            } else {
+                self.projectStatus.stringValue=[NSString stringWithFormat:@"Missing media: %@ • choose File > Relink Selected Media…",url.lastPathComponent];
+            }
+        };
         [self.mediaList addSubview:item];
     }
     self.mediaList.frame = NSMakeRect(0, 0, 208, MAX(34, (CGFloat)self.mediaItems.count * 34));
+}
+
+- (void)relinkSelectedMedia:(id)sender {
+    (void)sender;
+    NSURL *missingURL=self.selectedMediaURL;
+    if(!missingURL.isFileURL || [[NSFileManager defaultManager] fileExistsAtPath:missingURL.path]) {
+        self.projectStatus.stringValue=@"Select a missing item in the Media Library before relinking.";
+        NSBeep();
+        return;
+    }
+    NSOpenPanel *panel=[NSOpenPanel openPanel];
+    panel.title=[NSString stringWithFormat:@"Relink %@",missingURL.lastPathComponent];
+    panel.message=@"Choose the replacement media file. All timeline clips that used the missing file will be updated.";
+    panel.canChooseDirectories=NO;
+    panel.canChooseFiles=YES;
+    panel.allowsMultipleSelection=NO;
+    if([panel runModal]!=NSModalResponseOK || !panel.URL.isFileURL) return;
+    NSURL *replacementURL=panel.URL;
+    for(NSUInteger i=0;i<self.mediaItems.count;i++)
+        if([self.mediaItems[i] isEqual:missingURL]) self.mediaItems[i]=replacementURL;
+    for(NSUInteger i=0;i<self.timelineItems.count;i++)
+        if([self.timelineItems[i] isEqual:missingURL]) self.timelineItems[i]=replacementURL;
+    if(![self commitTimelineArraysToEngine:NO]) {
+        self.projectStatus.stringValue=@"Could not update the timeline with the replacement media.";
+        NFXLog(@"MEDIA_RELINK_FAILED old=%@ new=%@",missingURL.path,replacementURL.path);
+        return;
+    }
+    self.selectedMediaURL=replacementURL;
+    if(self.selectedClip) self.selectedClip[@"url"]=replacementURL;
+    [self rebuildMediaLibrary];
+    [self normalizeMagneticStoryline];
+    [self playMediaURL:replacementURL];
+    self.projectStatus.stringValue=[NSString stringWithFormat:@"Relinked %@ • save the project to keep this path",replacementURL.lastPathComponent];
+    NFXLog(@"MEDIA_RELINKED old=%@ new=%@",missingURL.path,replacementURL.path);
 }
 
 - (void)selectMedia:(NSButton *)sender {
