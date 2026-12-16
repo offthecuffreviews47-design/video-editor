@@ -218,6 +218,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic) BOOL selected;
 @property(nonatomic) BOOL didMove;
 @property(nonatomic) NSInteger trimEdge;
+- (void)setThumbnailURL:(NSURL *)url sourceIn:(double)sourceIn duration:(double)duration;
+- (void)setAudioWaveformURL:(NSURL *)url sourceIn:(double)sourceIn duration:(double)duration;
 @end
 @implementation NFXClipView
 - (instancetype)initWithFrame:(NSRect)frame {
