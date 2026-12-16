@@ -151,22 +151,14 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @end
 @implementation NFXClipView
 - (instancetype)initWithFrame:(NSRect)frame {
-    if ((self = [super initWithFrame:frame])) {
-        // Clip views are layered above the storyline drop surface, so they
-        // must register independently to accept Finder/media-browser drops.
-        [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
-    }
-    return self;
+    // The parent storyline lane is the single drag destination. Keeping
+    // individual clips registered as destinations can interrupt AppKit's
+    // drag routing when media is dropped over an existing clip.
+    return [super initWithFrame:frame];
 }
 - (void)magnifyWithEvent:(NSEvent *)e {
     if(self.onZoom) { NSPoint p=[self convertPoint:e.locationInWindow toView:self.superview]; self.onZoom(e.magnification,p); }
     else [super magnifyWithEvent:e];
-}
-- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender { (void)sender; return NSDragOperationCopy; }
-- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
-    NSArray<NSURL *> *urls = [sender.draggingPasteboard readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}];
-    if (urls.count && self.dropHandler) { void (^handler)(NSArray<NSURL *> *) = self.dropHandler; dispatch_async(dispatch_get_main_queue(), ^{ handler(urls); }); }
-    return urls.count > 0;
 }
 - (void)setThumbnailURL:(NSURL *)url sourceIn:(double)sourceIn duration:(double)duration {
     self.thumbnailURL=url;
@@ -765,16 +757,6 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         __weak NFXClipView *weakClip=clip;
         clip.onZoom=^(CGFloat magnification,NSPoint point) { [weakSelf zoomTimelineByFactor:exp(magnification)]; };
         clip.onSelect=^{ weakSelf.selectedClip=[@{@"url":url,@"index":@(i)} mutableCopy]; weakSelf.projectStatus.stringValue=[NSString stringWithFormat:@"Selected clip: %@",url.lastPathComponent]; for(NSView *v in lane.subviews) if([v isKindOfClass:[NFXClipView class]]) { NFXClipView *cv=(NFXClipView *)v; cv.selected=(cv==weakClip); [cv setNeedsDisplay:YES]; } };
-        clip.dropHandler=^(NSArray<NSURL *> *urls) {
-            NSUInteger insertionIndex=MIN((NSUInteger)i+1,weakSelf.timelineItems.count);
-            for(NSURL *droppedURL in urls) {
-                AVURLAsset *asset=[AVURLAsset URLAssetWithURL:droppedURL options:nil];
-                double seconds=CMTimeGetSeconds(asset.duration);
-                if(!isfinite(seconds)||seconds<=0) seconds=4.0;
-                [weakSelf addMediaURLs:@[droppedURL]];
-                [weakSelf insertURLToTimeline:droppedURL duration:seconds atIndex:insertionIndex++];
-            }
-        };
         clip.onChange=^(CGFloat x,CGFloat width,CGFloat dx,NSInteger edge) {
             if(edge<0) {
                 double delta=dx/weakSelf.timelinePixelsPerSecond;
