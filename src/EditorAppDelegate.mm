@@ -543,6 +543,11 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *clipIdentifiers;
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *clipTrackIndices;
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *clipLinkedIdentifiers;
+@property(nonatomic, strong) NSMutableDictionary<NSNumber *,NSNumber *> *audioTrackVolumes;
+@property(nonatomic, strong) NSMutableDictionary<NSNumber *,NSNumber *> *audioTrackPans;
+@property(nonatomic, strong) NSPopUpButton *trackPopup;
+@property(nonatomic) NSInteger videoTrackCount;
+@property(nonatomic) NSInteger audioTrackCount;
 @property(nonatomic) CGFloat timelinePixelsPerSecond;
 @property(nonatomic) CGFloat playheadX;
 @property(nonatomic, strong) NSView *mediaList;
@@ -571,6 +576,10 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.clipIdentifiers = [NSMutableArray array];
     self.clipTrackIndices = [NSMutableArray array];
     self.clipLinkedIdentifiers = [NSMutableArray array];
+    self.videoTrackCount=1;
+    self.audioTrackCount=1;
+    self.audioTrackVolumes=[@{@1:@0.82} mutableCopy];
+    self.audioTrackPans=[@{@1:@0.0} mutableCopy];
     self.timelinePixelsPerSecond = 48.0;
     self.playheadX = 0;
     self.projectFrameRate = 30;
@@ -802,6 +811,10 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         @"format":@"com.nocturne.video-project",
         @"schemaVersion":@1,
         @"sequenceFrameRate":self.frameRatePopup.titleOfSelectedItem ?: @"30",
+        @"videoTrackCount":@(self.videoTrackCount),
+        @"audioTrackCount":@(self.audioTrackCount),
+        @"audioTrackVolumes":[self serializedAudioTrackVolumes],
+        @"audioTrackPans":[self serializedAudioTrackPans],
         @"media":media,
         @"clips":clips
     };
@@ -854,7 +867,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSMutableArray<NSNumber *> *trackIndices=[NSMutableArray array];
     NSMutableArray<NSNumber *> *linkedIdentifiers=[NSMutableArray array];
     NSMutableArray<NSNumber *> *timelineStarts=[NSMutableArray array];
-    double trackEnds[2]={0,0};
+    NSMutableDictionary<NSNumber *,NSNumber *> *trackEnds=[NSMutableDictionary dictionary];
     for(id clip in parsed[@"clips"]) {
         if(![clip isKindOfClass:[NSDictionary class]]) {
             self.projectStatus.stringValue=@"Could not open project: a clip record is invalid.";
@@ -873,14 +886,15 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         [sourceIns addObject:sourceIn];
         [durations addObject:duration];
         NSNumber *track=[clip[@"trackIndex"] isKindOfClass:[NSNumber class]] ? clip[@"trackIndex"] : @0;
-        NSInteger trackIndex=MAX(0,MIN(1,track.integerValue));
+        NSInteger trackIndex=MAX(0,MIN(15,track.integerValue));
         [trackIndices addObject:@(trackIndex)];
         NSNumber *linkedID=[clip[@"linkedClipId"] isKindOfClass:[NSNumber class]] ? clip[@"linkedClipId"] : @0;
         [linkedIdentifiers addObject:linkedID];
         NSNumber *savedStart=[clip[@"timelineStartSeconds"] isKindOfClass:[NSNumber class]] ? clip[@"timelineStartSeconds"] : nil;
-        double timelineStart=savedStart && isfinite(savedStart.doubleValue) && savedStart.doubleValue>=0 ? savedStart.doubleValue : trackEnds[trackIndex];
+        double previousEnd=[trackEnds[@(trackIndex)] doubleValue];
+        double timelineStart=savedStart && isfinite(savedStart.doubleValue) && savedStart.doubleValue>=0 ? savedStart.doubleValue : previousEnd;
         [timelineStarts addObject:@(timelineStart)];
-        trackEnds[trackIndex]=timelineStart+duration.doubleValue;
+        trackEnds[@(trackIndex)]=@(timelineStart+duration.doubleValue);
     }
     self.currentProjectURL=url;
     self.mediaItems=media;
@@ -889,6 +903,11 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.clipSourceDurations=durations;
     self.clipTrackIndices=trackIndices;
     self.clipLinkedIdentifiers=linkedIdentifiers;
+    self.videoTrackCount=MAX(1,parsed[@"videoTrackCount"] ? [parsed[@"videoTrackCount"] integerValue] : 1);
+    self.audioTrackCount=MAX(1,parsed[@"audioTrackCount"] ? [parsed[@"audioTrackCount"] integerValue] : 1);
+    for(NSNumber *trackValue in trackIndices) { NSInteger t=trackValue.integerValue; if((t%2)==0) self.videoTrackCount=MAX(self.videoTrackCount,t/2+1); else self.audioTrackCount=MAX(self.audioTrackCount,(t+1)/2); }
+    self.audioTrackVolumes=[self audioTrackSettingsFromJSON:parsed[@"audioTrackVolumes"] defaultValue:0.82];
+    self.audioTrackPans=[self audioTrackSettingsFromJSON:parsed[@"audioTrackPans"] defaultValue:0.0];
     self.clipWidths=[NSMutableArray arrayWithCapacity:durations.count];
     self.clipOffsets=[NSMutableArray arrayWithCapacity:durations.count];
     self.clipIdentifiers=[NSMutableArray arrayWithCapacity:durations.count];
@@ -985,6 +1004,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         [self.timelineItems addObject:url];
         [self.clipIdentifiers addObject:@(clip.id)];
         [self.clipTrackIndices addObject:@(clip.trackIndex)];
+        if((clip.trackIndex%2)==0) self.videoTrackCount=MAX(self.videoTrackCount,clip.trackIndex/2+1);
+        else self.audioTrackCount=MAX(self.audioTrackCount,(clip.trackIndex+1)/2);
         [self.clipLinkedIdentifiers addObject:@(clip.linkedClipId)];
         [self.clipSourceIns addObject:@(sourceIn)];
         [self.clipSourceDurations addObject:@(sourceDuration)];
@@ -1017,7 +1038,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         int64_t sourceDuration=MAX((int64_t)1,(int64_t)llround(durationSeconds*fps));
         uint64_t identifier=self.clipIdentifiers[index].unsignedLongLongValue;
         if(identifier==0) return NO;
-        int32_t track=(int32_t)MAX(0,MIN(1,self.clipTrackIndices[index].intValue));
+        int32_t track=(int32_t)MAX(0,MIN(15,self.clipTrackIndices[index].intValue));
         int64_t timelineStart=track==0 ? primaryStart : (int64_t)llround(MAX(0.0,(self.clipOffsets[index].doubleValue-4.0)/MAX(1.0,self.timelinePixelsPerSecond))*fps);
         clips.push_back({identifier,std::string(url.absoluteString.UTF8String ?: ""),timelineStart,sourceIn,sourceIn+sourceDuration,1.0,true,track,self.clipLinkedIdentifiers[index].unsignedLongLongValue});
         if(track==0) primaryStart+=sourceDuration;
