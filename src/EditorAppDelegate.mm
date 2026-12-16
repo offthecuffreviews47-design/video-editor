@@ -1523,6 +1523,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSArray<NSNumber *> *widths=[self.clipWidths copy];
     NSArray<NSNumber *> *sourceIns=[self.clipSourceIns copy];
     NSArray<NSNumber *> *sourceDurations=[self.clipSourceDurations copy];
+    NSArray<NSNumber *> *trackIndices=[self.clipTrackIndices copy];
     NSString *fps=self.frameRatePopup.titleOfSelectedItem ?: @"30";
     int32_t n=30,d=1;
     if([fps isEqualToString:@"23.976"]){n=24000;d=1001;}
@@ -1550,7 +1551,6 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         }
         AVMutableComposition *composition=[AVMutableComposition composition];
         AVMutableCompositionTrack *video=[composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
-        AVMutableCompositionTrack *audio=[composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
         CGSize render=CGSizeMake(1920,1080);
         BOOL hasVideo=NO;
         for(NSUInteger i=0;i<assets.count;i++){
@@ -1564,12 +1564,14 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             CMTime sourceDuration=CMTimeMakeWithSeconds(dur,600);
             CMTime timelineStart=CMTimeMakeWithSeconds(starts[i].doubleValue/self.timelinePixelsPerSecond,600);
             NSError *error=nil;
-            if(v){
+            NSInteger route=i<trackIndices.count ? trackIndices[i].integerValue : 0;
+            if(route==0 && v){
                 if(!hasVideo && v.naturalSize.width>0 && v.naturalSize.height>0){render=CGSizeMake(fabs(v.naturalSize.width),fabs(v.naturalSize.height));hasVideo=YES;}
                 [video insertTimeRange:CMTimeRangeMake(sourceStart,sourceDuration) ofTrack:v atTime:timelineStart error:&error];
                 if(error) NSLog(@"Video insert failed for %@: %@",sources[i],error);
             }
             if(a){
+                AVMutableCompositionTrack *audio=[composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
                 NSError *audioError=nil;
                 [audio insertTimeRange:CMTimeRangeMake(sourceStart,sourceDuration) ofTrack:a atTime:timelineStart error:&audioError];
                 if(audioError) NSLog(@"Audio insert failed for %@: %@",sources[i],audioError);
@@ -1614,6 +1616,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSArray<NSURL *> *sources=[self.timelineItems copy];
     NSArray<NSNumber *> *sourceIns=[self.clipSourceIns copy];
     NSArray<NSNumber *> *sourceDurations=[self.clipSourceDurations copy];
+    NSArray<NSNumber *> *trackIndices=[self.clipTrackIndices copy];
     NSArray<NSNumber *> *starts=[self.clipOffsets copy];
     NSArray<NSNumber *> *widths=[self.clipWidths copy];
     CGFloat scale=self.timelinePixelsPerSecond;
@@ -1634,7 +1637,6 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     dispatch_group_notify(group,dispatch_get_main_queue(),^{
         AVMutableComposition *composition=[AVMutableComposition composition];
         AVMutableCompositionTrack *video=[composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
-        AVMutableCompositionTrack *audio=[composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
         CGSize render=CGSizeMake(1920,1080); BOOL hasVideo=NO; NSError *insertError=nil;
         for(NSUInteger i=0;i<assets.count;i++) {
             AVURLAsset *asset=assets[i];
@@ -1645,11 +1647,16 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             if(!isfinite(sourceDuration)||sourceDuration<=0.02) continue;
             CMTimeRange range=CMTimeRangeMake(CMTimeMakeWithSeconds(sourceIn,600),CMTimeMakeWithSeconds(sourceDuration,600));
             CMTime at=CMTimeMakeWithSeconds(starts[i].doubleValue/scale,600);
-            if(v) {
+            NSInteger route=i<trackIndices.count ? trackIndices[i].integerValue : 0;
+            if(route==0 && v) {
                 if(!hasVideo && v.naturalSize.width>0 && v.naturalSize.height>0) { render=CGSizeMake(fabs(v.naturalSize.width),fabs(v.naturalSize.height)); hasVideo=YES; }
                 if(![video insertTimeRange:range ofTrack:v atTime:at error:&insertError]) break;
             }
-            if(a) { NSError *audioError=nil; [audio insertTimeRange:range ofTrack:a atTime:at error:&audioError]; if(audioError && !insertError) insertError=audioError; }
+            if(a) {
+                AVMutableCompositionTrack *audio=[composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
+                NSError *audioError=nil;
+                if(![audio insertTimeRange:range ofTrack:a atTime:at error:&audioError] && !insertError) insertError=audioError;
+            }
         }
         if(insertError) { self.projectStatus.stringValue=[NSString stringWithFormat:@"Export assembly failed: %@",insertError.localizedDescription]; NSBeep(); return; }
         CMTime total=kCMTimeZero;
