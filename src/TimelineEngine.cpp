@@ -29,22 +29,26 @@ void TimelineEngine::checkpoint() {
 }
 void TimelineEngine::sort() {
     std::stable_sort(clips_.begin(), clips_.end(), [](const Clip& a, const Clip& b) {
-        return a.timelineStart == b.timelineStart ? a.id < b.id : a.timelineStart < b.timelineStart;
+        if(a.timelineStart!=b.timelineStart) return a.timelineStart<b.timelineStart;
+        if(a.trackIndex!=b.trackIndex) return a.trackIndex<b.trackIndex;
+        return a.id<b.id;
     });
 }
 Clip* TimelineEngine::find(uint64_t id) {
     for (auto& clip : clips_) if (clip.id == id) return &clip;
     return nullptr;
 }
-uint64_t TimelineEngine::insert(std::string source, int64_t sourceDurationFrames, int64_t start) {
-    if (source.empty() || sourceDurationFrames <= 0) return 0;
+uint64_t TimelineEngine::insert(std::string source, int64_t sourceDurationFrames, int64_t start, int32_t trackIndex) {
+    if (source.empty() || sourceDurationFrames <= 0 || trackIndex < 0) return 0;
     checkpoint();
-    const int64_t position = start < 0 ? duration() : std::max<int64_t>(0, start);
+    int64_t trackEnd=0;
+    for(const auto& clip:clips_) if(clip.trackIndex==trackIndex) trackEnd=std::max(trackEnd,clip.timelineEnd());
+    const int64_t position = start < 0 ? trackEnd : std::max<int64_t>(0, start);
     const uint64_t id = nextId_++;
     for (auto& clip : clips_) {
-        if (clip.timelineStart >= position) clip.timelineStart += sourceDurationFrames;
+        if (clip.trackIndex==trackIndex && clip.timelineStart >= position) clip.timelineStart += sourceDurationFrames;
     }
-    clips_.push_back({id, std::move(source), position, 0, sourceDurationFrames, 1.0, true});
+    clips_.push_back({id, std::move(source), position, 0, sourceDurationFrames, 1.0, true, trackIndex});
     sort();
     return id;
 }
@@ -53,7 +57,7 @@ bool TimelineEngine::replaceAll(std::vector<Clip> clips, bool createUndoSnapshot
     uint64_t nextId = 1;
     for (const auto& clip : clips) {
         if (clip.id == 0 || clip.source.empty() || clip.timelineStart < 0 ||
-            clip.sourceIn < 0 || clip.sourceOut <= clip.sourceIn ||
+            clip.sourceIn < 0 || clip.sourceOut <= clip.sourceIn || clip.trackIndex < 0 ||
             !std::isfinite(clip.playbackRate) || clip.playbackRate <= 0 ||
             !ids.insert(clip.id).second) return false;
         if (clip.id >= nextId) nextId = clip.id + 1;
@@ -109,7 +113,7 @@ bool TimelineEngine::move(uint64_t id, int64_t start, bool ripple) {
     checkpoint(); clip = find(id); clip->timelineStart = start;
     if (ripple) {
         const int64_t delta = start - oldStart;
-        for (auto& other : clips_) if (other.id != id && other.timelineStart >= oldStart + clip->duration()) other.timelineStart = std::max<int64_t>(0, other.timelineStart + delta);
+        for (auto& other : clips_) if (other.id != id && other.trackIndex==clip->trackIndex && other.timelineStart >= oldStart + clip->duration()) other.timelineStart = std::max<int64_t>(0, other.timelineStart + delta);
     }
     sort();
     return true;
@@ -120,7 +124,7 @@ bool TimelineEngine::rippleDelete(uint64_t id) {
     const int64_t start = it->timelineStart, length = it->timelineEnd() - start;
     checkpoint();
     clips_.erase(std::find_if(clips_.begin(), clips_.end(), [id](const Clip& c){ return c.id == id; }));
-    for (auto& clip : clips_) if (clip.timelineStart >= start + length) clip.timelineStart -= length;
+    for (auto& clip : clips_) if (clip.trackIndex==it->trackIndex && clip.timelineStart >= start + length) clip.timelineStart -= length;
     return true;
 }
 int64_t TimelineEngine::duration() const noexcept {
