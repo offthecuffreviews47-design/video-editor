@@ -122,9 +122,10 @@ bool TimelineEngine::rippleDelete(uint64_t id) {
     auto it = std::find_if(clips_.begin(), clips_.end(), [id](const Clip& c){ return c.id == id; });
     if (it == clips_.end()) return false;
     const int64_t start = it->timelineStart, length = it->timelineEnd() - start;
+    const int32_t trackIndex=it->trackIndex;
     checkpoint();
     clips_.erase(std::find_if(clips_.begin(), clips_.end(), [id](const Clip& c){ return c.id == id; }));
-    for (auto& clip : clips_) if (clip.trackIndex==it->trackIndex && clip.timelineStart >= start + length) clip.timelineStart -= length;
+    for (auto& clip : clips_) if (clip.trackIndex==trackIndex && clip.timelineStart >= start + length) clip.timelineStart -= length;
     return true;
 }
 int64_t TimelineEngine::duration() const noexcept {
