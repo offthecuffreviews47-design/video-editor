@@ -385,6 +385,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.trimEdge = local < 10 ? -1 : ((self.initialWidth-local) < 10 ? 1 : 0);
     if(self.trimEdge==-1 && (e.modifierFlags & NSEventModifierFlagOption)) self.trimEdge=-2;
     else if(self.trimEdge==0 && (e.modifierFlags & NSEventModifierFlagShift)) self.trimEdge=-3;
+    else if(self.trimEdge==0 && (e.modifierFlags & NSEventModifierFlagOption)) self.trimEdge=-4;
     self.trim = self.trimEdge != 0;
 }
 - (void)mouseDragged:(NSEvent *)e {
@@ -392,6 +393,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     CGFloat dx=e.locationInWindow.x-self.downX;
     CGFloat x=self.initialX, w=self.initialWidth;
     if(self.trimEdge==-3) { x=self.initialX; w=self.initialWidth; }
+    else if(self.trimEdge==-4) { x=MAX(0,self.initialX+dx); w=self.initialWidth; }
     else if(self.trimEdge < 0) { x=MAX(0,self.initialX+dx); w=MAX(12,self.initialWidth-dx); }
     else if(self.trimEdge > 0) { w=MAX(12,self.initialWidth+dx); }
     else { x=MAX(0,self.initialX+dx); }
@@ -1180,6 +1182,10 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         NSURL *previousURL=i>0 ? self.timelineItems[i-1] : nil;
         double previousSourceIn=i>0 ? self.clipSourceIns[i-1].doubleValue : 0;
         double previousSourceDuration=i>0 ? self.clipSourceDurations[i-1].doubleValue : 0;
+        NSNumber *nextClipIdentifier=(i+1<self.clipIdentifiers.count) ? self.clipIdentifiers[i+1] : nil;
+        NSURL *nextURL=(i+1<self.timelineItems.count) ? self.timelineItems[i+1] : nil;
+        double nextSourceIn=(i+1<self.clipSourceIns.count) ? self.clipSourceIns[i+1].doubleValue : 0;
+        double nextSourceDuration=(i+1<self.clipSourceDurations.count) ? self.clipSourceDurations[i+1].doubleValue : 0;
         clip.clipIdentifier=clipIdentifier;
         clip.onSelect=^{
             EditorAppDelegate *editor=weakSelf;
@@ -1192,6 +1198,46 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             for(NSView *view in [activeLane.subviews copy]) if([view isKindOfClass:[NFXClipView class]]) { NFXClipView *clipView=(NFXClipView *)view; clipView.selected=(clipView==weakClip); [clipView setNeedsDisplay:YES]; }
         };
         clip.onChange=^(CGFloat x,CGFloat width,CGFloat dx,NSInteger edge) {
+            if(edge==-4) {
+                if(!previousClipIdentifier || !previousURL || !nextClipIdentifier || !nextURL || !isfinite(weakSelf.timelinePixelsPerSecond) || weakSelf.timelinePixelsPerSecond<=0) return;
+                double previousTotal=CMTimeGetSeconds([AVURLAsset URLAssetWithURL:previousURL options:nil].duration);
+                double nextTotal=CMTimeGetSeconds([AVURLAsset URLAssetWithURL:nextURL options:nil].duration);
+                if(!isfinite(previousTotal) || previousTotal<=0 || !isfinite(nextTotal) || nextTotal<=0) return;
+                double minimumDelta=MAX(-previousSourceDuration+0.05,-nextSourceIn);
+                double maximumDelta=MIN(previousTotal-previousSourceIn-previousSourceDuration,nextSourceDuration-0.05);
+                if(maximumDelta<minimumDelta) return;
+                double requestedDelta=(x-weakClip.initialX)/weakSelf.timelinePixelsPerSecond;
+                double delta=MIN(maximumDelta,MAX(minimumDelta,requestedDelta));
+                CGFloat pixelDelta=delta*weakSelf.timelinePixelsPerSecond;
+                NSUInteger previousIndex=[weakSelf.clipIdentifiers indexOfObject:previousClipIdentifier];
+                NSUInteger nextIndex=[weakSelf.clipIdentifiers indexOfObject:nextClipIdentifier];
+                if(previousIndex==NSNotFound || nextIndex==NSNotFound || previousIndex>=weakSelf.clipWidths.count || nextIndex>=weakSelf.clipWidths.count) return;
+                double nextPreviousDuration=previousSourceDuration+delta;
+                double nextFollowingIn=nextSourceIn+delta;
+                double nextFollowingDuration=nextSourceDuration-delta;
+                CGFloat previousWidth=nextPreviousDuration*weakSelf.timelinePixelsPerSecond;
+                CGFloat nextWidth=nextFollowingDuration*weakSelf.timelinePixelsPerSecond;
+                weakSelf.clipSourceDurations[previousIndex]=@(nextPreviousDuration);
+                weakSelf.clipWidths[previousIndex]=@(previousWidth);
+                weakSelf.clipOffsets[i]=@(weakClip.initialX+pixelDelta);
+                weakSelf.clipSourceIns[nextIndex]=@(nextFollowingIn);
+                weakSelf.clipSourceDurations[nextIndex]=@(nextFollowingDuration);
+                weakSelf.clipWidths[nextIndex]=@(nextWidth);
+                for(NSView *view in [weakLane.subviews copy]) {
+                    if(![view isKindOfClass:[NFXClipView class]]) continue;
+                    NFXClipView *neighbor=(NFXClipView *)view;
+                    if([neighbor.clipIdentifier isEqual:previousClipIdentifier]) {
+                        NSRect frame=neighbor.frame;
+                        frame.size.width=previousWidth;
+                        neighbor.frame=frame;
+                    } else if([neighbor.clipIdentifier isEqual:nextClipIdentifier]) {
+                        neighbor.frame=NSMakeRect(weakClip.initialX+pixelDelta+weakClip.initialWidth,3,nextWidth,132);
+                    }
+                }
+                weakClip.frame=NSMakeRect(weakClip.initialX+pixelDelta,3,weakClip.initialWidth,132);
+                weakSelf.projectStatus.stringValue=[NSString stringWithFormat:@"Slide edit • offset %+.2f sec",delta];
+                return;
+            }
             if(edge==-3) {
                 if(!isfinite(weakSelf.timelinePixelsPerSecond) || weakSelf.timelinePixelsPerSecond<=0) return;
                 double sourceTotal=CMTimeGetSeconds([AVURLAsset URLAssetWithURL:weakSelf.timelineItems[i] options:nil].duration);
@@ -1324,11 +1370,12 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             [weakSelf normalizeMagneticStoryline];
             if(weakClip.trimEdge==-2) weakSelf.projectStatus.stringValue=@"Roll edit adjusted the cut without changing sequence duration";
             else if(weakClip.trimEdge==-3) weakSelf.projectStatus.stringValue=@"Slip edit changed the source range without moving or resizing the clip";
+            else if(weakClip.trimEdge==-4) weakSelf.projectStatus.stringValue=@"Slide edit moved the clip without changing sequence duration";
         };
         clip.wantsLayer=YES;
         clip.layer.cornerRadius=3;
         clip.displayTitle=url.lastPathComponent;
-        clip.toolTip=@"Drag the body to move • drag an edge to trim • Shift-drag the body to slip • Option-drag the left edge to roll";
+        clip.toolTip=@"Drag the body to move • drag an edge to trim • Shift-drag the body to slip • Option-drag the body to slide • Option-drag the left edge to roll";
         clip.selected=[self.selectedTimelineClipID isEqual:self.clipIdentifiers[i]];
         [clip setThumbnailURL:url sourceIn:self.clipSourceIns[i].doubleValue duration:self.clipSourceDurations[i].doubleValue];
         [lane addSubview:clip];
