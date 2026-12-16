@@ -396,6 +396,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic, strong) AVPlayer *player;
 @property(nonatomic, strong) AVPlayerItem *observedPreviewItem;
 @property(nonatomic, strong) NSURL *previewURL;
+@property(nonatomic, strong) NSURL *currentProjectURL;
 @property(nonatomic, strong) NFXPlayheadView *playheadView;
 @property(nonatomic, strong) AudioMixerView *mixerView;
 @property(nonatomic, strong) NSButton *mixerButton;
@@ -659,7 +660,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         self.projectStatus.stringValue=[NSString stringWithFormat:@"Could not encode project: %@",error.localizedDescription ?: @"Unknown error"];
         return;
     }
-    NSURL *url=[self projectURLFromPanel:YES];
+    NSURL *url=self.currentProjectURL ?: [self projectURLFromPanel:YES];
     if(!url) return;
     if(![[url.pathExtension lowercaseString] isEqualToString:@"nocturne"]) url=[url URLByAppendingPathExtension:@"nocturne"];
     if(![data writeToURL:url options:NSDataWritingAtomic error:&error]) {
@@ -667,6 +668,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         NFXLog(@"PROJECT_SAVE_FAILED error=%@",error.localizedDescription);
         return;
     }
+    self.currentProjectURL=url;
     NFXLog(@"PROJECT_SAVED clips=%lu media=%lu",(unsigned long)clips.count,(unsigned long)media.count);
     self.projectStatus.stringValue=[NSString stringWithFormat:@"Project saved: %@",url.lastPathComponent];
 }
@@ -716,6 +718,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         [sourceIns addObject:sourceIn];
         [durations addObject:duration];
     }
+    self.currentProjectURL=url;
     self.mediaItems=media;
     self.timelineItems=timeline;
     self.clipSourceIns=sourceIns;
