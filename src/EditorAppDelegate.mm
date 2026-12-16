@@ -425,6 +425,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic, strong) NSView *mediaList;
 @property(nonatomic, strong) NSURL *selectedMediaURL;
 @property(nonatomic, strong) NSMutableDictionary *selectedClip;
+@property(nonatomic, strong) NSNumber *selectedTimelineClipID;
 @property(nonatomic, strong) NSView *clipList;
 @property(nonatomic) BOOL mixerVisible;
 @property(nonatomic) NSInteger projectFrameRate;
@@ -759,6 +760,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [self syncTimelineArraysFromEngine];
     self.selectedMediaURL=self.mediaItems.firstObject;
     self.selectedClip=nil;
+    self.selectedTimelineClipID=nil;
     [self rebuildMediaLibrary];
     [self normalizeMagneticStoryline];
     NSUInteger missing=0;
@@ -878,7 +880,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     }
     self.selectedMediaURL=url;
     [self syncTimelineArraysFromEngine];
-    self.selectedClip=[@{@"url":url,@"id":@(identifier),@"index":@([self.clipIdentifiers indexOfObject:@(identifier)])} mutableCopy];
+    self.selectedTimelineClipID=@(identifier);
+    self.selectedClip=[@{@"url":url,@"id":self.selectedTimelineClipID,@"index":@([self.clipIdentifiers indexOfObject:self.selectedTimelineClipID])} mutableCopy];
     [self normalizeMagneticStoryline];
     self.projectStatus.stringValue=[NSString stringWithFormat:@"Added %@ to primary storyline",url.lastPathComponent];
 }
@@ -913,16 +916,17 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 }
 - (void)normalizeMagneticStoryline {
     [self syncTimelineArraysFromEngine];
-    if(self.selectedClip) {
-        NSNumber *identifier=self.selectedClip[@"id"];
-        NSUInteger index=[self.clipIdentifiers indexOfObject:identifier];
-        if(index!=NSNotFound) self.selectedClip=[@{@"url":self.timelineItems[index],@"id":identifier,@"index":@(index)} mutableCopy];
+    if(self.selectedTimelineClipID) {
+        NSUInteger index=[self.clipIdentifiers indexOfObject:self.selectedTimelineClipID];
+        if(index!=NSNotFound)
+            self.selectedClip=[@{@"url":self.timelineItems[index],@"id":self.selectedTimelineClipID,@"index":@(index)} mutableCopy];
+        else { self.selectedTimelineClipID=nil; self.selectedClip=nil; }
     }
     [self rebuildTimeline];
 }
 - (void)splitSelectedClip:(id)sender {
     (void)sender;
-    NSNumber *identifier=self.selectedClip[@"id"];
+    NSNumber *identifier=self.selectedTimelineClipID;
     if(!identifier) { NSBeep(); return; }
     NSUInteger index=[self.clipIdentifiers indexOfObject:identifier];
     if(index==NSNotFound) return;
@@ -942,21 +946,24 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
            [self.clipIdentifiers[i] unsignedLongLongValue]==clip.id) { rightIndex=i; break; }
     }
     if(rightIndex!=NSNotFound)
-        self.selectedClip=[@{@"url":url,@"id":self.clipIdentifiers[rightIndex],@"index":@(rightIndex)} mutableCopy];
+        self.selectedTimelineClipID=self.clipIdentifiers[rightIndex];
+    if(rightIndex!=NSNotFound) self.selectedClip=[@{@"url":url,@"id":self.selectedTimelineClipID,@"index":@(rightIndex)} mutableCopy];
     [self normalizeMagneticStoryline];
     self.projectStatus.stringValue=[NSString stringWithFormat:@"Split %@ at playhead",url.lastPathComponent];
 }
 - (void)deleteSelectedClip:(id)sender {
     (void)sender;
-    NSNumber *identifier=self.selectedClip[@"id"];
+    NSNumber *identifier=self.selectedTimelineClipID;
     if(!identifier || !_timelineEngine.rippleDelete(identifier.unsignedLongLongValue)) { NSBeep(); return; }
     self.selectedClip=nil;
+    self.selectedTimelineClipID=nil;
     [self normalizeMagneticStoryline];
 }
 - (void)undoTimelineEdit:(id)sender {
     (void)sender;
     if(!_timelineEngine.undo()) { NSBeep(); return; }
     self.selectedClip=nil;
+    self.selectedTimelineClipID=nil;
     [self normalizeMagneticStoryline];
     self.projectStatus.stringValue=@"Timeline edit undone";
 }
@@ -964,6 +971,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     (void)sender;
     if(!_timelineEngine.redo()) { NSBeep(); return; }
     self.selectedClip=nil;
+    self.selectedTimelineClipID=nil;
     [self normalizeMagneticStoryline];
     self.projectStatus.stringValue=@"Timeline edit redone";
 }
@@ -1116,7 +1124,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             EditorAppDelegate *editor=weakSelf;
             NFXDropView *activeLane=weakLane;
             if(!editor || !activeLane) return;
+            editor.selectedTimelineClipID=clipIdentifier;
             editor.selectedClip=[@{@"url":url,@"id":clipIdentifier,@"index":@(i)} mutableCopy];
+            NFXLog(@"TIMELINE_CLIP_SELECTED id=%@ index=%ld",clipIdentifier,(long)i);
             editor.projectStatus.stringValue=[NSString stringWithFormat:@"Selected clip: %@",url.lastPathComponent];
             for(NSView *view in [activeLane.subviews copy]) if([view isKindOfClass:[NFXClipView class]]) { NFXClipView *clipView=(NFXClipView *)view; clipView.selected=(clipView==weakClip); [clipView setNeedsDisplay:YES]; }
         };
@@ -1150,18 +1160,19 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
                 NSMutableArray *items=[NSMutableArray array], *widths=[NSMutableArray array], *offsets=[NSMutableArray array], *ins=[NSMutableArray array], *durations=[NSMutableArray array], *identifiers=[NSMutableArray array]; NSUInteger newIndex=0;
                 for(NSUInteger k=0;k<order.count;k++) { NSUInteger old=order[k].unsignedIntegerValue; if(old==(NSUInteger)i) newIndex=k; [items addObject:weakSelf.timelineItems[old]]; [widths addObject:weakSelf.clipWidths[old]]; [offsets addObject:weakSelf.clipOffsets[old]]; [ins addObject:weakSelf.clipSourceIns[old]]; [durations addObject:weakSelf.clipSourceDurations[old]]; [identifiers addObject:weakSelf.clipIdentifiers[old]]; }
                 weakSelf.timelineItems=items; weakSelf.clipWidths=widths; weakSelf.clipOffsets=offsets; weakSelf.clipSourceIns=ins; weakSelf.clipSourceDurations=durations; weakSelf.clipIdentifiers=identifiers;
+                weakSelf.selectedTimelineClipID=clipIdentifier;
                 weakSelf.selectedClip=[@{@"url":url,@"id":clipIdentifier,@"index":@(newIndex)} mutableCopy];
                 if(![weakSelf commitTimelineArraysToEngine:NO]) {
                     weakSelf.projectStatus.stringValue=@"Could not commit this timeline edit.";
                     NFXLog(@"TIMELINE_MODEL_COMMIT_FAILED operation=move_or_trim");
                 }
-            } else { weakSelf.selectedClip=[@{@"url":url,@"id":clipIdentifier,@"index":@(i)} mutableCopy]; }
+            } else { weakSelf.selectedTimelineClipID=clipIdentifier; weakSelf.selectedClip=[@{@"url":url,@"id":clipIdentifier,@"index":@(i)} mutableCopy]; }
             [weakSelf normalizeMagneticStoryline];
         };
         clip.wantsLayer=YES;
         clip.layer.cornerRadius=3;
         clip.displayTitle=url.lastPathComponent;
-        clip.selected=(self.selectedClip && [self.selectedClip[@"url"] isEqual:url] && [self.selectedClip[@"index"] integerValue]==i);
+        clip.selected=[self.selectedTimelineClipID isEqual:self.clipIdentifiers[i]];
         [clip setThumbnailURL:url sourceIn:self.clipSourceIns[i].doubleValue duration:self.clipSourceDurations[i].doubleValue];
         [lane addSubview:clip];
     }
@@ -1252,7 +1263,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.projectStatus.stringValue=[NSString stringWithFormat:@"Playhead • %@ • %.2f sec",url.lastPathComponent,sourceTime];
 }
 
-- (void)selectTimelineClip:(NSButton *)sender { if(sender.tag>=0 && sender.tag<(NSInteger)self.timelineItems.count) { self.selectedClip=[@{@"url":self.timelineItems[sender.tag],@"id":self.clipIdentifiers[sender.tag],@"index":@(sender.tag)} mutableCopy]; self.projectStatus.stringValue=[self.timelineItems[sender.tag] lastPathComponent]; } }
+- (void)selectTimelineClip:(NSButton *)sender { if(sender.tag>=0 && sender.tag<(NSInteger)self.timelineItems.count) { self.selectedTimelineClipID=self.clipIdentifiers[sender.tag]; self.selectedClip=[@{@"url":self.timelineItems[sender.tag],@"id":self.selectedTimelineClipID,@"index":@(sender.tag)} mutableCopy]; self.projectStatus.stringValue=[self.timelineItems[sender.tag] lastPathComponent]; } }
 
 - (void)playSequence:(id)sender {
     (void)sender;
