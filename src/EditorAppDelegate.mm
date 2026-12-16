@@ -1642,7 +1642,7 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
                 weakSelf.clipSourceDurations[i]=@(nextCurrentDuration);
                 weakSelf.clipOffsets[i]=@(weakClip.initialX+pixelDelta);
                 weakSelf.clipWidths[i]=@(currentWidth);
-                for(NSView *view in [weakLane.subviews copy]) {
+                for(NSView *view in [weakClipLane.subviews copy]) {
                     if([view isKindOfClass:[NFXClipView class]] && [((NFXClipView *)view).clipIdentifier isEqual:previousClipIdentifier]) {
                         NSRect frame=view.frame;
                         frame.size.width=previousWidth;
