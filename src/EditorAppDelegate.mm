@@ -1556,6 +1556,11 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     CGFloat storylineEnd=0;
     for(NSUInteger i=0;i<self.clipOffsets.count && i<self.clipWidths.count;i++)
         storylineEnd=MAX(storylineEnd,self.clipOffsets[i].doubleValue+self.clipWidths[i].doubleValue);
+    for(NSNumber *trackValue in self.clipTrackIndices) {
+        NSInteger track=MAX(0,MIN(15,trackValue.integerValue));
+        if(NFXIsAudioTrack(track)) self.audioTrackCount=MAX(self.audioTrackCount,(track+1)/2);
+        else self.videoTrackCount=MAX(self.videoTrackCount,track/2+1);
+    }
     CGFloat visibleWidth=MAX(self.rootView.bounds.size.width-42,760);
     CGFloat contentWidth=MAX(visibleWidth,storylineEnd+180);
     NSInteger lastTrackIndex=MAX(NFXVideoTrackIndex(self.videoTrackCount-1),NFXAudioTrackIndex(self.audioTrackCount-1));
@@ -1596,7 +1601,11 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
         }
     }
     for(NSInteger i=0;i<(NSInteger)self.timelineItems.count;i++) {
-        NSView *clipParent=trackLanes[self.clipTrackIndices[i]] ?: trackLanes[@0];
+        NSView *clipParent=trackLanes[self.clipTrackIndices[i]];
+        if(!clipParent) {
+            NFXLog(@"TIMELINE_CLIP_LANE_MISSING clip=%@ track=%@",self.clipIdentifiers[i],self.clipTrackIndices[i]);
+            continue;
+        }
         __weak NSView *weakClipLane=clipParent;
         NSURL *url=self.timelineItems[i];
         NFXClipView *clip=[[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue,3,self.clipWidths[i].doubleValue,132)];
