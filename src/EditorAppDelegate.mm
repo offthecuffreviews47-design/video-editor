@@ -55,6 +55,7 @@ static void NFXUncaughtExceptionHandler(NSException *exception) {
 static nocturne::Rational NFXFrameRate(NSString *value) {
     if([value isEqualToString:@"23.976"]) return {24000,1001};
     if([value isEqualToString:@"29.97"]) return {30000,1001};
+    if([value isEqualToString:@"59.94"]) return {60000,1001};
     return {(int64_t)llround(value.doubleValue),1};
 }
 
@@ -1265,6 +1266,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     int32_t n=30,d=1;
     if([fps isEqualToString:@"23.976"]){n=24000;d=1001;}
     else if([fps isEqualToString:@"29.97"]){n=30000;d=1001;}
+    else if([fps isEqualToString:@"59.94"]){n=60000;d=1001;}
     else n=(int32_t)llround(fps.doubleValue);
     self.projectStatus.stringValue=@"Preparing edited timeline…";
     NSMutableArray<AVURLAsset *> *assets=[NSMutableArray array];
@@ -1358,6 +1360,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     int32_t n=30,d=1;
     if([fps isEqualToString:@"23.976"]){n=24000;d=1001;}
     else if([fps isEqualToString:@"29.97"]){n=30000;d=1001;}
+    else if([fps isEqualToString:@"59.94"]){n=60000;d=1001;}
     else n=(int32_t)llround(fps.doubleValue);
     self.projectStatus.stringValue=@"Preparing export…";
     NSMutableArray<AVURLAsset *> *assets=[NSMutableArray array];
