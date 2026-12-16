@@ -72,7 +72,7 @@ static NSArray<AVMutableVideoCompositionInstruction *> *NFXBuildVideoInstruction
     for(NSNumber *value in boundaries) {
         if(unique.count==0 || fabs(value.doubleValue-unique.lastObject.doubleValue)>0.0001) [unique addObject:value];
     }
-    NSMutableArray<AVVideoCompositionInstruction *> *instructions=[NSMutableArray array];
+    NSMutableArray<AVMutableVideoCompositionInstruction *> *instructions=[NSMutableArray array];
     for(NSUInteger boundary=0;boundary+1<unique.count;boundary++) {
         double start=unique[boundary].doubleValue;
         double end=unique[boundary+1].doubleValue;
