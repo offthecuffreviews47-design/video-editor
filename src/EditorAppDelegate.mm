@@ -209,6 +209,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic) double thumbnailDuration;
 @property(nonatomic,strong) NSMutableArray *thumbnailImages;
 @property(nonatomic,strong) AVAssetImageGenerator *thumbnailGenerator;
+@property(nonatomic,copy) NSArray<NSNumber *> *audioWaveform;
+@property(nonatomic,copy) NSString *waveformRequestID;
 @property(nonatomic,copy) NSString *thumbnailRequestID;
 @property(nonatomic) CGFloat downX,initialX,initialWidth;
 @property(nonatomic) BOOL trim;
@@ -319,6 +321,85 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
      }];
 }
 
+- (void)setAudioWaveformURL:(NSURL *)url sourceIn:(double)sourceIn duration:(double)duration {
+    NSString *requestID=NSUUID.UUID.UUIDString;
+    self.waveformRequestID=requestID;
+    self.audioWaveform=@[];
+    if(!url.isFileURL || !isfinite(sourceIn) || !isfinite(duration) || duration<=0) return;
+    NSDictionary *attributes=[[NSFileManager defaultManager] attributesOfItemAtPath:url.path error:nil];
+    NSString *cacheKey=[NSString stringWithFormat:@"%@|%.4f|%.4f|%@|%@",
+                       url.absoluteString,sourceIn,duration,
+                       attributes[NSFileSize] ?: @0,attributes[NSFileModificationDate] ?: @0];
+    static NSCache<NSString *,NSArray<NSNumber *> *> *cache=nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken,^{ cache=[NSCache new]; cache.countLimit=256; });
+    NSArray<NSNumber *> *cached=[cache objectForKey:cacheKey];
+    if(cached) { self.audioWaveform=cached; [self setNeedsDisplay:YES]; return; }
+    __weak typeof(self) weakSelf=self;
+    AVURLAsset *asset=[AVURLAsset URLAssetWithURL:url options:nil];
+    [asset loadValuesAsynchronouslyForKeys:@[@"tracks"] completionHandler:^{
+        NSError *loadError=nil;
+        if([asset statusOfValueForKey:@"tracks" error:&loadError]!=AVKeyValueStatusLoaded) return;
+        AVAssetTrack *audioTrack=[[asset tracksWithMediaType:AVMediaTypeAudio] firstObject];
+        if(!audioTrack) return;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+            NSError *readerError=nil;
+            AVAssetReader *reader=[[AVAssetReader alloc] initWithAsset:asset error:&readerError];
+            if(!reader) return;
+            reader.timeRange=CMTimeRangeMake(CMTimeMakeWithSeconds(sourceIn,600),CMTimeMakeWithSeconds(duration,600));
+            NSDictionary *settings=@{
+                AVFormatIDKey:@(kAudioFormatLinearPCM),
+                AVSampleRateKey:@4000,
+                AVNumberOfChannelsKey:@1,
+                AVLinearPCMBitDepthKey:@16,
+                AVLinearPCMIsBigEndianKey:@NO,
+                AVLinearPCMIsFloatKey:@NO,
+                AVLinearPCMIsNonInterleaved:@NO
+            };
+            AVAssetReaderTrackOutput *output=[[AVAssetReaderTrackOutput alloc] initWithTrack:audioTrack outputSettings:settings];
+            output.alwaysCopiesSampleData=NO;
+            if(![reader canAddOutput:output]) return;
+            [reader addOutput:output];
+            if(![reader startReading]) return;
+            const NSUInteger binCount=512;
+            NSMutableData *peaks=[NSMutableData dataWithLength:binCount*sizeof(float)];
+            float *peakValues=(float *)peaks.mutableBytes;
+            NSUInteger sampleIndex=0;
+            NSUInteger expectedSamples=MAX((NSUInteger)1,(NSUInteger)ceil(duration*4000.0));
+            while(reader.status==AVAssetReaderStatusReading) {
+                CMSampleBufferRef sample=[output copyNextSampleBuffer];
+                if(!sample) break;
+                CMBlockBufferRef block=CMSampleBufferGetDataBuffer(sample);
+                if(block) {
+                    size_t byteCount=CMBlockBufferGetDataLength(block);
+                    NSMutableData *pcm=[NSMutableData dataWithLength:byteCount];
+                    if(CMBlockBufferCopyDataBytes(block,0,byteCount,pcm.mutableBytes)==kCMBlockBufferNoErr) {
+                        const int16_t *values=(const int16_t *)pcm.bytes;
+                        NSUInteger valueCount=byteCount/sizeof(int16_t);
+                        for(NSUInteger n=0;n<valueCount;n++,sampleIndex++) {
+                            NSUInteger bin=MIN(binCount-1,(sampleIndex*binCount)/expectedSamples);
+                            float amplitude=fabsf((float)values[n]/32768.0f);
+                            if(amplitude>peakValues[bin]) peakValues[bin]=amplitude;
+                        }
+                    }
+                }
+                CFRelease(sample);
+            }
+            if(reader.status==AVAssetReaderStatusFailed) return;
+            NSMutableArray<NSNumber *> *waveform=[NSMutableArray arrayWithCapacity:binCount];
+            for(NSUInteger n=0;n<binCount;n++) [waveform addObject:@(peakValues[n])];
+            NSArray<NSNumber *> *result=[waveform copy];
+            [cache setObject:result forKey:cacheKey];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                NFXClipView *strongSelf=weakSelf;
+                if(!strongSelf || ![strongSelf.waveformRequestID isEqualToString:requestID]) return;
+                strongSelf.audioWaveform=result;
+                [strongSelf setNeedsDisplay:YES];
+            });
+        });
+    }];
+}
+
 - (void)drawRect:(NSRect)r {
     (void)r;    NSRect bounds=self.bounds;
     [[NSColor colorWithCalibratedWhite:0.075 alpha:1] setFill];
@@ -353,6 +434,20 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     } else {
         [[NSColor colorWithCalibratedRed:.22 green:.17 blue:.34 alpha:1] setFill];
         NSRectFill(bounds);
+    }
+    if(self.audioWaveform.count>1) {
+        [[NSColor colorWithCalibratedRed:0.28 green:0.88 blue:0.72 alpha:0.92] setStroke];
+        NSBezierPath *wave=[NSBezierPath bezierPath];
+        wave.lineWidth=1.0;
+        CGFloat center=bounds.size.height*0.52;
+        CGFloat amplitude=bounds.size.height*0.38;
+        for(NSUInteger i=0;i<self.audioWaveform.count;i++) {
+            CGFloat x=((CGFloat)i+0.5)*bounds.size.width/(CGFloat)self.audioWaveform.count;
+            CGFloat peak=MIN(1.0,MAX(0.0,self.audioWaveform[i].doubleValue));
+            [wave moveToPoint:NSMakePoint(x,center-peak*amplitude)];
+            [wave lineToPoint:NSMakePoint(x,center+peak*amplitude)];
+        }
+        [wave stroke];
     }
     [[NSColor colorWithCalibratedWhite:0 alpha:0.68] setFill];
     NSRectFill(NSMakeRect(0,0,bounds.size.width,15));
@@ -1488,6 +1583,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         clip.toolTip=@"Drag the body to move • drag an edge to trim • Shift-drag the body to slip • Option-drag the body to slide • Option-drag the left edge to roll";
         clip.selected=[self.selectedTimelineClipID isEqual:self.clipIdentifiers[i]];
         [clip setThumbnailURL:url sourceIn:self.clipSourceIns[i].doubleValue duration:self.clipSourceDurations[i].doubleValue];
+        if(self.clipTrackIndices[i].integerValue==1) [clip setAudioWaveformURL:url sourceIn:self.clipSourceIns[i].doubleValue duration:self.clipSourceDurations[i].doubleValue];
         [clipParent addSubview:clip];
     }
     self.clipList.frame=NSMakeRect(0,0,contentWidth,contentHeight);
