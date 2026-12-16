@@ -9,9 +9,12 @@
 @interface NFXDropView : NSView
 @property(nonatomic,copy) void (^dropHandler)(NSArray<NSURL *> *);
 @property(nonatomic,copy) void (^dropLocationHandler)(NSArray<NSURL *> *, NSPoint);
+@property(nonatomic,copy) void (^timelineScrubHandler)(CGFloat);
 @end
 @implementation NFXDropView
 - (instancetype)initWithFrame:(NSRect)r { if ((self=[super initWithFrame:r])) [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]]; return self; }
+- (void)mouseDown:(NSEvent *)event { if(self.timelineScrubHandler) { NSPoint p=[self convertPoint:event.locationInWindow fromView:nil]; self.timelineScrubHandler(p.x); } }
+- (void)mouseDragged:(NSEvent *)event { if(self.timelineScrubHandler) { NSPoint p=[self convertPoint:event.locationInWindow fromView:nil]; self.timelineScrubHandler(p.x); } }
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)s { NSArray *u=[s.draggingPasteboard readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}]; return u.count ? NSDragOperationCopy : NSDragOperationNone; }
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)s { return [self draggingEntered:s]; }
 - (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)s { return [self draggingEntered:s] != NSDragOperationNone; }
@@ -22,6 +25,7 @@
 @property(nonatomic,strong) NSURL *mediaURL;
 @property(nonatomic,copy) NSString *displayTitle;
 @property(nonatomic,copy) void (^onSelect)(void);
+@property(nonatomic,copy) void (^onScrub)(CGFloat);
 @property(nonatomic) NSPoint mouseDownPoint;
 @property(nonatomic) BOOL dragStarted;
 @end
@@ -229,6 +233,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 }
 - (NSView *)hitTest:(NSPoint)p { NSPoint local=[self convertPoint:p fromView:self.superview]; return NSPointInRect(local,self.bounds) ? self : nil; }
 - (void)mouseDown:(NSEvent *)e {
+    if(self.onScrub) { NSPoint p=[self convertPoint:e.locationInWindow toView:self.superview]; self.onScrub(p.x); }
     if(self.onSelect)self.onSelect();
     self.downX=e.locationInWindow.x;
     self.initialX=self.frame.origin.x;
@@ -261,6 +266,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic, strong) NSScrollView *timelineScrollView;
 @property(nonatomic, strong) AVPlayerView *playerView;
 @property(nonatomic, strong) AVPlayer *player;
+@property(nonatomic, strong) NSURL *previewURL;
+@property(nonatomic, strong) NFXPlayheadView *playheadView;
 @property(nonatomic, strong) AudioMixerView *mixerView;
 @property(nonatomic, strong) NSButton *mixerButton;
 @property(nonatomic, strong) NSPopUpButton *frameRatePopup;
@@ -655,11 +662,16 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         NSPoint documentPoint=[lane convertPoint:lanePoint toView:weakSelf.clipList];
         [weakSelf insertDroppedURLs:urls atPoint:documentPoint];
     };
+    lane.timelineScrubHandler=^(CGFloat laneX) {
+        NSPoint p=[lane convertPoint:NSMakePoint(laneX,0) toView:weakSelf.clipList];
+        [weakSelf seekTimelineToX:p.x];
+    };
     [self.clipList addSubview:lane];
     for(NSInteger i=0;i<(NSInteger)self.timelineItems.count;i++) {
         NSURL *url=self.timelineItems[i];
         NFXClipView *clip=[[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue,3,self.clipWidths[i].doubleValue,50)];
         __weak NFXClipView *weakClip=clip;
+        clip.onScrub=^(CGFloat x) { [weakSelf seekTimelineToX:x]; };
         clip.onSelect=^{ weakSelf.selectedClip=[@{@"url":url,@"index":@(i)} mutableCopy]; weakSelf.projectStatus.stringValue=[NSString stringWithFormat:@"Selected clip: %@",url.lastPathComponent]; };
         clip.dropHandler=^(NSArray<NSURL *> *urls) {
             NSUInteger insertionIndex=MIN((NSUInteger)i+1,weakSelf.timelineItems.count);
@@ -697,10 +709,52 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         [lane addSubview:clip];
     }
     self.clipList.frame=NSMakeRect(0,0,contentWidth,contentHeight);
+    if(!self.playheadView) {
+        self.playheadView=[[NFXPlayheadView alloc] initWithFrame:NSMakeRect(0,0,contentWidth,contentHeight)];
+        self.playheadView.onScrub=^(CGFloat x) { [weakSelf seekTimelineToX:x]; };
+    } else self.playheadView.frame=NSMakeRect(0,0,contentWidth,contentHeight);
+    self.playheadView.playheadX=self.playheadX;
+    [self.clipList addSubview:self.playheadView positioned:NSWindowAbove relativeTo:nil];
     ((NFXDropView *)self.clipList).dropLocationHandler=^(NSArray<NSURL *> *urls,NSPoint point) {
         [weakSelf insertDroppedURLs:urls atPoint:point];
     };
 }
+
+- (void)seekTimelineToX:(CGFloat)x {
+    if(!isfinite(x)) return;
+    x=MAX(0,x);
+    self.playheadX=x;
+    self.playheadView.playheadX=x;
+    [self.playheadView setNeedsDisplay:YES];
+    if(self.timelineItems.count==0) return;
+    NSUInteger index=NSNotFound;
+    double sourceTime=0;
+    for(NSUInteger i=0;i<self.timelineItems.count;i++) {
+        double start=self.clipOffsets[i].doubleValue;
+        double width=self.clipWidths[i].doubleValue;
+        if(x>=start && x<=start+width) {
+            index=i;
+            sourceTime=self.clipSourceIns[i].doubleValue+(x-start)/MAX(1.0,self.timelinePixelsPerSecond);
+            break;
+        }
+    }
+    if(index==NSNotFound) {
+        if(x<self.clipOffsets.firstObject.doubleValue) index=0;
+        else index=self.timelineItems.count-1;
+        sourceTime=self.clipSourceIns[index].doubleValue;
+    }
+    NSURL *url=self.timelineItems[index];
+    if(!self.player || ![self.previewURL isEqual:url] || !self.player.currentItem) {
+        self.previewURL=url;
+        self.player=[AVPlayer playerWithURL:url];
+        self.playerView.player=self.player;
+    }
+    [self.player pause];
+    [self.player seekToTime:CMTimeMakeWithSeconds(MAX(0,sourceTime),600)
+            toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+    self.projectStatus.stringValue=[NSString stringWithFormat:@"Playhead • %@ • %.2f sec",url.lastPathComponent,sourceTime];
+}
+
 - (void)selectTimelineClip:(NSButton *)sender { if(sender.tag>=0 && sender.tag<(NSInteger)self.timelineItems.count) { self.selectedClip=[@{@"url":self.timelineItems[sender.tag]} mutableCopy]; self.projectStatus.stringValue=[self.timelineItems[sender.tag] lastPathComponent]; } }
 
 - (void)playSequence:(id)sender {
