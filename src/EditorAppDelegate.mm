@@ -739,7 +739,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSMenuItem *edit=[[NSMenuItem alloc] initWithTitle:@"Edit" action:nil keyEquivalent:@""]; NSMenu *em=[[NSMenu alloc] initWithTitle:@"Edit"];
     NSMenuItem *sp=[[NSMenuItem alloc] initWithTitle:@"Split Selected Clip" action:@selector(splitSelectedClip:) keyEquivalent:@"b"]; sp.keyEquivalentModifierMask=NSEventModifierFlagCommand; sp.target=self; [em addItem:sp];
     NSMenuItem *del=[[NSMenuItem alloc] initWithTitle:@"Delete Selected Clip" action:@selector(deleteSelectedClip:) keyEquivalent:@""]; del.target=self; [em addItem:del];
-    NSMenuItem *route=[[NSMenuItem alloc] initWithTitle:@"Detach/Reattach Audio for Selected Video Clip" action:@selector(toggleSelectedClipTrack:) keyEquivalent:@""]; route.target=self; [em addItem:route];
+    NSMenuItem *route=[[NSMenuItem alloc] initWithTitle:@"Detach/Reattach Audio for Selected Video Clip" action:@selector(detachOrReattachAudio:) keyEquivalent:@""]; route.target=self; [em addItem:route];
     NSMenuItem *undo=[[NSMenuItem alloc] initWithTitle:@"Undo Timeline Edit" action:@selector(undoTimelineEdit:) keyEquivalent:@"z"]; undo.keyEquivalentModifierMask=NSEventModifierFlagCommand; undo.target=self; [em addItem:undo];
     NSMenuItem *redo=[[NSMenuItem alloc] initWithTitle:@"Redo Timeline Edit" action:@selector(redoTimelineEdit:) keyEquivalent:@"Z"]; redo.keyEquivalentModifierMask=(NSEventModifierFlagCommand|NSEventModifierFlagShift); redo.target=self; [em addItem:redo];
     NSMenuItem *play=[[NSMenuItem alloc] initWithTitle:@"Play Timeline" action:@selector(playSequence:) keyEquivalent:@" "]; play.keyEquivalentModifierMask=NSEventModifierFlagCommand; play.target=self; [em addItem:play]; edit.submenu=em; [main addItem:edit]; NSApp.mainMenu=main;
@@ -1365,7 +1365,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     audioLane.wantsLayer=YES;
     audioLane.layer.backgroundColor=EditorColor(0.09,0.105,0.115).CGColor;
     audioLane.layer.cornerRadius=3;
-    audioLane.toolTip=@"Select a clip, then choose Edit > Move Selected Clip Between Video and Audio Tracks";
+    audioLane.toolTip=@"Select a video clip, then choose Edit > Detach/Reattach Audio. The video stays in place and its audio appears here as a separate waveform clip.";
     [self.clipList addSubview:audioLane];
     for(NSInteger i=0;i<(NSInteger)self.timelineItems.count;i++) {
         NSView *clipParent=(self.clipTrackIndices[i].integerValue==1) ? audioLane : lane;
