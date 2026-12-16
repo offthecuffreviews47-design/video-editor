@@ -384,13 +384,15 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     CGFloat local=[self convertPoint:e.locationInWindow fromView:nil].x;
     self.trimEdge = local < 10 ? -1 : ((self.initialWidth-local) < 10 ? 1 : 0);
     if(self.trimEdge==-1 && (e.modifierFlags & NSEventModifierFlagOption)) self.trimEdge=-2;
+    else if(self.trimEdge==0 && (e.modifierFlags & NSEventModifierFlagShift)) self.trimEdge=-3;
     self.trim = self.trimEdge != 0;
 }
 - (void)mouseDragged:(NSEvent *)e {
     self.didMove=YES;
     CGFloat dx=e.locationInWindow.x-self.downX;
     CGFloat x=self.initialX, w=self.initialWidth;
-    if(self.trimEdge < 0) { x=MAX(0,self.initialX+dx); w=MAX(12,self.initialWidth-dx); }
+    if(self.trimEdge==-3) { x=self.initialX; w=self.initialWidth; }
+    else if(self.trimEdge < 0) { x=MAX(0,self.initialX+dx); w=MAX(12,self.initialWidth-dx); }
     else if(self.trimEdge > 0) { w=MAX(12,self.initialWidth+dx); }
     else { x=MAX(0,self.initialX+dx); }
     if(self.onChange)self.onChange(x,w,dx,self.trimEdge);
@@ -1190,6 +1192,21 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             for(NSView *view in [activeLane.subviews copy]) if([view isKindOfClass:[NFXClipView class]]) { NFXClipView *clipView=(NFXClipView *)view; clipView.selected=(clipView==weakClip); [clipView setNeedsDisplay:YES]; }
         };
         clip.onChange=^(CGFloat x,CGFloat width,CGFloat dx,NSInteger edge) {
+            if(edge==-3) {
+                if(!isfinite(weakSelf.timelinePixelsPerSecond) || weakSelf.timelinePixelsPerSecond<=0) return;
+                double sourceTotal=CMTimeGetSeconds([AVURLAsset URLAssetWithURL:weakSelf.timelineItems[i] options:nil].duration);
+                if(!isfinite(sourceTotal) || sourceTotal<=0) return;
+                double minimumDelta=-initialSourceIn;
+                double maximumDelta=sourceTotal-initialSourceIn-initialSourceDuration;
+                if(maximumDelta<minimumDelta) return;
+                double requestedDelta=dx/weakSelf.timelinePixelsPerSecond;
+                double delta=MIN(maximumDelta,MAX(minimumDelta,requestedDelta));
+                weakSelf.clipSourceIns[i]=@(initialSourceIn+delta);
+                weakSelf.clipSourceDurations[i]=@(initialSourceDuration);
+                weakClip.frame=NSMakeRect(weakClip.initialX,3,weakClip.initialWidth,132);
+                weakSelf.projectStatus.stringValue=[NSString stringWithFormat:@"Slip edit • source offset %+.2f sec",delta];
+                return;
+            }
             if(edge==-2) {
                 if(!previousClipIdentifier || !previousURL || !isfinite(weakSelf.timelinePixelsPerSecond) || weakSelf.timelinePixelsPerSecond<=0) return;
                 double previousTotal=CMTimeGetSeconds([AVURLAsset URLAssetWithURL:previousURL options:nil].duration);
@@ -1306,11 +1323,12 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             } else { weakSelf.selectedTimelineClipID=clipIdentifier; weakSelf.selectedClip=[@{@"url":url,@"id":clipIdentifier,@"index":@(i)} mutableCopy]; }
             [weakSelf normalizeMagneticStoryline];
             if(weakClip.trimEdge==-2) weakSelf.projectStatus.stringValue=@"Roll edit adjusted the cut without changing sequence duration";
+            else if(weakClip.trimEdge==-3) weakSelf.projectStatus.stringValue=@"Slip edit changed the source range without moving or resizing the clip";
         };
         clip.wantsLayer=YES;
         clip.layer.cornerRadius=3;
         clip.displayTitle=url.lastPathComponent;
-        clip.toolTip=@"Drag the body to move • drag an edge to trim • Option-drag the left edge to roll the cut with the previous clip";
+        clip.toolTip=@"Drag the body to move • drag an edge to trim • Shift-drag the body to slip • Option-drag the left edge to roll";
         clip.selected=[self.selectedTimelineClipID isEqual:self.clipIdentifiers[i]];
         [clip setThumbnailURL:url sourceIn:self.clipSourceIns[i].doubleValue duration:self.clipSourceDurations[i].doubleValue];
         [lane addSubview:clip];
