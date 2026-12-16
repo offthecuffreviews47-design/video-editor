@@ -5,6 +5,50 @@
 #import <math.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <string.h>
+#import <stdarg.h>
+
+static NSString *NFXDiagnosticLogPath(void) {
+    NSString *library=[NSSearchPathForDirectoriesInDomains(NSLibraryDirectory,NSUserDomainMask,YES) firstObject];
+    return [[library stringByAppendingPathComponent:@"Logs/NOCTURNE Video"] stringByAppendingPathComponent:@"diagnostics.log"];
+}
+static void NFXWriteDiagnostic(NSString *message) {
+    static NSLock *lock=nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{ lock=[[NSLock alloc] init]; });
+    [lock lock];
+    @try {
+        NSString *path=NFXDiagnosticLogPath();
+        NSString *directory=path.stringByDeletingLastPathComponent;
+        [[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil];
+        NSDictionary *attributes=[[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil];
+        if([attributes[NSFileSize] unsignedLongLongValue]>(1024*1024)) {
+            NSString *previous=[path stringByAppendingString:@".previous"];
+            [[NSFileManager defaultManager] removeItemAtPath:previous error:nil];
+            [[NSFileManager defaultManager] moveItemAtPath:path toPath:previous error:nil];
+        }
+        if(![[NSFileManager defaultManager] fileExistsAtPath:path])
+            [[NSFileManager defaultManager] createFileAtPath:path contents:[NSData data] attributes:nil];
+        NSString *timestamp=[NSISO8601DateFormatter new].stringFromDate(NSDate.date);
+        NSString *line=[NSString stringWithFormat:@"%@ %@\n",timestamp,message ?: @""];
+        NSFileHandle *handle=[NSFileHandle fileHandleForWritingAtPath:path];
+        [handle seekToEndOfFile];
+        [handle writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+        [handle closeFile];
+    } @catch(NSException *exception) {
+        NSLog(@"NOCTURNE diagnostics write failed: %@",exception.reason);
+    }
+    [lock unlock];
+}
+static void NFXLog(NSString *format, ...) {
+    va_list args;
+    va_start(args,format);
+    NSString *message=[[NSString alloc] initWithFormat:format arguments:args];
+    va_end(args);
+    NFXWriteDiagnostic(message);
+}
+static void NFXUncaughtExceptionHandler(NSException *exception) {
+    NFXLog(@"UNCAUGHT_OBJC_EXCEPTION name=%@ reason=%@ stack=%@",exception.name,exception.reason,exception.callStackSymbols);
+}
 
 @interface NFXDropView : NSView
 @property(nonatomic,copy) void (^dropHandler)(NSArray<NSURL *> *);
@@ -20,7 +64,20 @@
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)s { NSArray *u=[s.draggingPasteboard readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}]; return u.count ? NSDragOperationCopy : NSDragOperationNone; }
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)s { return [self draggingEntered:s]; }
 - (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)s { return [self draggingEntered:s] != NSDragOperationNone; }
-- (BOOL)performDragOperation:(id<NSDraggingInfo>)s { NSArray *u=[s.draggingPasteboard readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}]; if(u.count) { NSPoint p=[self convertPoint:s.draggingLocation fromView:nil]; dispatch_async(dispatch_get_main_queue(), ^{ if(self.dropLocationHandler) self.dropLocationHandler(u,p); else if(self.dropHandler) self.dropHandler(u); }); } return u.count>0; }
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)s {
+    NSArray *urls=[s.draggingPasteboard readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}];
+    if(urls.count) {
+        NSPoint point=[self convertPoint:s.draggingLocation fromView:nil];
+        NFXLog(@"DROP_ACCEPTED target=%@ count=%lu point=%.1f,%.1f",NSStringFromClass(self.class),(unsigned long)urls.count,point.x,point.y);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if(self.dropLocationHandler) self.dropLocationHandler(urls,point);
+            else if(self.dropHandler) self.dropHandler(urls);
+        });
+    } else {
+        NFXLog(@"DROP_REJECTED target=%@ reason=no_file_urls",NSStringFromClass(self.class));
+    }
+    return urls.count>0;
+}
 @end
 
 @interface NFXPlayheadView : NSView
@@ -222,7 +279,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     __block NSUInteger completedRequests=0;
     [generator generateCGImagesAsynchronouslyForTimes:times completionHandler:
      ^(CMTime requestedTime,CGImageRef image,CMTime actualTime,AVAssetImageGeneratorResult result,NSError *error) {
-        (void)actualTime; (void)error;
+        (void)actualTime;
+        if(result!=AVAssetImageGeneratorSucceeded)
+            NFXLog(@"THUMBNAIL_FAILED extension=%@ result=%ld error=%@",url.pathExtension.lowercaseString,(long)result,error.localizedDescription ?: @"none");
         NSNumber *indexNumber=indices[@(requestedTime.value)];
         NSUInteger index=indexNumber ? indexNumber.unsignedIntegerValue : NSNotFound;
         NSImage *thumbnail=nil;
@@ -360,6 +419,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     (void)notification;
+    NSSetUncaughtExceptionHandler(&NFXUncaughtExceptionHandler);
+    NFXLog(@"APP_LAUNCH version=%@ os=%@",NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"unknown",NSProcessInfo.processInfo.operatingSystemVersionString);
     self.mediaItems = [NSMutableArray array];
     self.timelineItems = [NSMutableArray array];
     self.clipWidths = [NSMutableArray array]; self.clipOffsets = [NSMutableArray array];
@@ -541,7 +602,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [am addItemWithTitle:@"Quit NOCTURNE Video" action:@selector(terminate:) keyEquivalent:@"q"];
     app.submenu=am; [main addItem:app];
     NSMenuItem *file=[[NSMenuItem alloc] initWithTitle:@"File" action:nil keyEquivalent:@""]; NSMenu *fm=[[NSMenu alloc] initWithTitle:@"File"];
-    NSMenuItem *imp=[[NSMenuItem alloc] initWithTitle:@"Import Media…" action:@selector(importMedia:) keyEquivalent:@"i"]; imp.keyEquivalentModifierMask=NSEventModifierFlagCommand; imp.target=self; [fm addItem:imp]; [fm addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"]; file.submenu=fm; [main addItem:file];
+    NSMenuItem *imp=[[NSMenuItem alloc] initWithTitle:@"Import Media…" action:@selector(importMedia:) keyEquivalent:@"i"]; imp.keyEquivalentModifierMask=NSEventModifierFlagCommand; imp.target=self; [fm addItem:imp];
+    NSMenuItem *diagnostics=[[NSMenuItem alloc] initWithTitle:@"Open Diagnostic Log" action:@selector(openDiagnosticLog:) keyEquivalent:@""]; diagnostics.target=self; [fm addItem:diagnostics];
+    [fm addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"]; file.submenu=fm; [main addItem:file];
     NSMenuItem *edit=[[NSMenuItem alloc] initWithTitle:@"Edit" action:nil keyEquivalent:@""]; NSMenu *em=[[NSMenu alloc] initWithTitle:@"Edit"];
     NSMenuItem *sp=[[NSMenuItem alloc] initWithTitle:@"Split Selected Clip" action:@selector(splitSelectedClip:) keyEquivalent:@"b"]; sp.keyEquivalentModifierMask=NSEventModifierFlagCommand; sp.target=self; [em addItem:sp];
     NSMenuItem *del=[[NSMenuItem alloc] initWithTitle:@"Delete Selected Clip" action:@selector(deleteSelectedClip:) keyEquivalent:@""]; del.target=self; [em addItem:del]; NSMenuItem *play=[[NSMenuItem alloc] initWithTitle:@"Play Timeline" action:@selector(playSequence:) keyEquivalent:@" "]; play.keyEquivalentModifierMask=NSEventModifierFlagCommand; play.target=self; [em addItem:play]; edit.submenu=em; [main addItem:edit]; NSApp.mainMenu=main;
@@ -556,6 +619,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 }
 - (void)loadDurationForURL:(NSURL *)url completion:(void (^)(double duration, NSError *error))completion {
     if(!url) return;
+    NFXLog(@"MEDIA_METADATA_BEGIN extension=%@",url.pathExtension.lowercaseString);
     AVURLAsset *asset=[AVURLAsset URLAssetWithURL:url options:nil];
     [asset loadValuesAsynchronouslyForKeys:@[@"duration"] completionHandler:^{
         NSError *loadError=nil;
@@ -572,6 +636,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             loadError=[NSError errorWithDomain:@"NOCTURNEVideo.MediaImport" code:2
                                       userInfo:@{NSLocalizedDescriptionKey:@"The media file has no usable duration."}];
         }
+        if(loadError) NFXLog(@"MEDIA_METADATA_FAILED extension=%@ status=%ld error=%@",url.pathExtension.lowercaseString,(long)status,loadError.localizedDescription);
+        else NFXLog(@"MEDIA_METADATA_READY extension=%@ duration=%.3f",url.pathExtension.lowercaseString,seconds);
         dispatch_async(dispatch_get_main_queue(), ^{
             if(completion) completion(seconds,loadError);
         });
@@ -604,6 +670,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.projectStatus.stringValue=[NSString stringWithFormat:@"Added %@ to primary storyline",url.lastPathComponent];
 }
 - (void)insertDroppedURLs:(NSArray<NSURL *> *)urls atPoint:(NSPoint)point {
+    NFXLog(@"TIMELINE_DROP_BEGIN count=%lu point=%.1f,%.1f",(unsigned long)urls.count,point.x,point.y);
     CGFloat x=MAX(0,point.x-124);
     NSUInteger index=0;
     while(index<self.timelineItems.count) {
@@ -614,15 +681,18 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [self loadAndInsertDroppedURLs:urls atIndex:index offset:0];
 }
 - (void)loadAndInsertDroppedURLs:(NSArray<NSURL *> *)urls atIndex:(NSUInteger)index offset:(NSUInteger)offset {
-    if(offset>=urls.count) return;
+    if(offset>=urls.count) { NFXLog(@"TIMELINE_DROP_COMPLETE"); return; }
     NSURL *url=urls[offset];
+    NFXLog(@"TIMELINE_DROP_MEDIA offset=%lu extension=%@",(unsigned long)offset,url.pathExtension.lowercaseString);
     [self addMediaURLs:@[url]];
     [self loadDurationForURL:url completion:^(double seconds,NSError *error) {
         NSUInteger nextIndex=index;
         if(error) {
+            NFXLog(@"TIMELINE_DROP_MEDIA_FAILED offset=%lu error=%@",(unsigned long)offset,error.localizedDescription);
             self.projectStatus.stringValue=[NSString stringWithFormat:@"Could not add %@: %@",url.lastPathComponent,error.localizedDescription];
         } else {
             [self insertURLToTimeline:url duration:seconds atIndex:index];
+            NFXLog(@"TIMELINE_DROP_MEDIA_INSERTED offset=%lu index=%lu duration=%.3f",(unsigned long)offset,(unsigned long)index,seconds);
             nextIndex=index+1;
         }
         [self loadAndInsertDroppedURLs:urls atIndex:nextIndex offset:offset+1];
@@ -789,6 +859,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 }
 
 - (void)rebuildTimeline {
+    NFXLog(@"TIMELINE_REBUILD clip_count=%lu",(unsigned long)self.timelineItems.count);
     __weak typeof(self) weakSelf = self;
     for (NSView *view in self.clipList.subviews) [view removeFromSuperview];
     CGFloat storylineEnd=0;
@@ -1113,6 +1184,12 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             });
         }];
     });
+}
+
+- (void)openDiagnosticLog:(id)sender {
+    (void)sender;
+    NFXLog(@"DIAGNOSTIC_LOG_OPENED");
+    [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:NFXDiagnosticLogPath()]];
 }
 
 - (void)togglePlayback:(id)sender { (void)sender; if(self.player.rate>0) [self.player pause]; else [self.player play]; }
