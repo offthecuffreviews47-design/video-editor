@@ -1310,6 +1310,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         clip.wantsLayer=YES;
         clip.layer.cornerRadius=3;
         clip.displayTitle=url.lastPathComponent;
+        clip.toolTip=@"Drag the body to move • drag an edge to trim • Option-drag the left edge to roll the cut with the previous clip";
         clip.selected=[self.selectedTimelineClipID isEqual:self.clipIdentifiers[i]];
         [clip setThumbnailURL:url sourceIn:self.clipSourceIns[i].doubleValue duration:self.clipSourceDurations[i].doubleValue];
         [lane addSubview:clip];
