@@ -56,7 +56,6 @@
     NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
     if(self.onScrub) self.onScrub(p.x);
 }
-- (void)magnifyWithEvent:(NSEvent *)e { if(self.onZoom) { NSPoint p=[self convertPoint:e.locationInWindow toView:self.superview]; self.onZoom(e.magnification,p); } else [super magnifyWithEvent:e]; }
 @end
 
 @interface NFXMediaDragView : NSView <NSDraggingSource>
@@ -133,6 +132,10 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
     }
     return self;
+}
+- (void)magnifyWithEvent:(NSEvent *)e {
+    if(self.onZoom) { NSPoint p=[self convertPoint:e.locationInWindow toView:self.superview]; self.onZoom(e.magnification,p); }
+    else [super magnifyWithEvent:e];
 }
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender { (void)sender; return NSDragOperationCopy; }
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
