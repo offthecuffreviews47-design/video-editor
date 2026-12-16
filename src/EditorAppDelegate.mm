@@ -25,7 +25,6 @@
 @property(nonatomic,strong) NSURL *mediaURL;
 @property(nonatomic,copy) NSString *displayTitle;
 @property(nonatomic,copy) void (^onSelect)(void);
-@property(nonatomic,copy) void (^onScrub)(CGFloat);
 @property(nonatomic) NSPoint mouseDownPoint;
 @property(nonatomic) BOOL dragStarted;
 @end
@@ -73,6 +72,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @interface NFXClipView : NSView
 @property(nonatomic,copy) void (^dropHandler)(NSArray<NSURL *> *);
 @property(nonatomic,copy) void (^onSelect)(void);
+@property(nonatomic,copy) void (^onScrub)(CGFloat);
 @property(nonatomic,copy) void (^onChange)(CGFloat,CGFloat,CGFloat,NSInteger);
 @property(nonatomic,copy) void (^onFinish)(void);
 @property(nonatomic,copy) NSString *displayTitle;
@@ -623,6 +623,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 }
 
 - (void)playMediaURL:(NSURL *)url {
+    self.previewURL=url;
     self.player = [AVPlayer playerWithURL:url];
     self.playerView.player = self.player;
     [self.player play];
@@ -671,7 +672,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         NSURL *url=self.timelineItems[i];
         NFXClipView *clip=[[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue,3,self.clipWidths[i].doubleValue,50)];
         __weak NFXClipView *weakClip=clip;
-        clip.onScrub=^(CGFloat x) { [weakSelf seekTimelineToX:x]; };
+        clip.onScrub=^(CGFloat x) { NSPoint p=[lane convertPoint:NSMakePoint(x,0) toView:weakSelf.clipList]; [weakSelf seekTimelineToX:p.x]; };
         clip.onSelect=^{ weakSelf.selectedClip=[@{@"url":url,@"index":@(i)} mutableCopy]; weakSelf.projectStatus.stringValue=[NSString stringWithFormat:@"Selected clip: %@",url.lastPathComponent]; };
         clip.dropHandler=^(NSArray<NSURL *> *urls) {
             NSUInteger insertionIndex=MIN((NSUInteger)i+1,weakSelf.timelineItems.count);
@@ -819,7 +820,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         }
         AVPlayerItem *item=[AVPlayerItem playerItemWithAsset:composition];
         if(hasVideo)item.videoComposition=vc;
-        self.player=[AVPlayer playerWithPlayerItem:item]; self.playerView.player=self.player; self.playerView.hidden=NO;
+        self.player=[AVPlayer playerWithPlayerItem:item]; self.previewURL=nil; self.playerView.player=self.player; self.playerView.hidden=NO;
         self.mixerVisible=NO; [self.mixerView removeFromSuperview]; self.mixerButton.title=@"AUDIO MIXER";
         [self.player play];
         self.projectStatus.stringValue=[NSString stringWithFormat:@"Playing edited timeline • %@ fps • %lu clips",fps,(unsigned long)sources.count];
