@@ -21,11 +21,11 @@ A native macOS nonlinear video editor, built in working, testable milestones.
 - Expanded mixer workspace with twelve horizontally scrollable channel strips.
 
 ## Important implementation status
-The timeline UI is connected to a frame-based editing core. Primary-storyline clips support selection, split, edge trimming, moving/reordering, ripple delete, roll edits between adjacent clips, slip edits that preserve timeline position and duration, undo/redo, and snapping to neighboring clip edges or the playhead. Sequence playback builds an AVFoundation composition from each clip’s source range and timeline position. Export, secondary tracks, roll/slip/slide edits, and signal-processing mixer routing remain in progress. Mixer strips are still presentation-only.
+The timeline UI is connected to a frame-based editing core. Primary-storyline clips support selection, split, edge trimming, moving/reordering, ripple delete, roll, slip, and slide edits, undo/redo, and snapping to neighboring clip edges or the playhead. Shift-drag a clip body to slip it; Option-drag between adjacent clips to slide. Sequence playback builds an AVFoundation composition from each clip’s source range and timeline position. Export, secondary-track editing, and signal-processing mixer routing remain in progress. Mixer strips are still presentation-only.
 
 ## Product roadmap
 1. Project document model: save/open projects, media relinking, sequence settings and exact rational frame rates. (Initial implementation complete.)
-2. Timeline engine: real clip instances, source in/out points, track routing, snapping, blade, ripple/roll/slip/slide edits, undo/redo. (Primary-storyline split, trim, move, ripple-delete, roll, slip, undo/redo and edge/playhead snapping are implemented; slide edits and secondary tracks remain.)
+2. Timeline engine: real clip instances, source in/out points, track routing, snapping, blade, ripple/roll/slip/slide edits, undo/redo. (Primary-storyline split, trim, move, ripple-delete, roll, slip, slide, undo/redo and edge/playhead snapping are implemented; secondary tracks remain.)
 3. Playback engine: AVMutableComposition-based sequence playback with selected sequence frame duration and mixed source frame rates. (Initial sequence playback is implemented; playback polish and track mixing remain.)
 4. Export: frame-accurate video/audio render pipeline, codecs, resolution and frame-rate controls.
 5. Audio engine: functional multichannel mixer, track faders/pan, buses, sends, inserts, automation and meters shared by playback/export.
