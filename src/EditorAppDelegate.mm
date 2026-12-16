@@ -1899,6 +1899,7 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
         }
         AVMutableComposition *composition=[AVMutableComposition composition];
         AVMutableCompositionTrack *video=[composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+        NSMutableArray<AVAudioMixInputParameters *> *audioMixParameters=[NSMutableArray array];
         CGSize render=CGSizeMake(1920,1080);
         BOOL hasVideo=NO;
         for(NSUInteger i=0;i<assets.count;i++){
@@ -1919,11 +1920,16 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
                 if(error) NSLog(@"Video insert failed for %@: %@",sources[i],error);
             }
             BOOL audioDetached=NO;
-            if(route==0 && i<clipIdentifiers.count) for(NSUInteger j=0;j<linkedIdentifiers.count;j++) if(trackIndices[j].integerValue==1 && linkedIdentifiers[j].unsignedLongLongValue==clipIdentifiers[i].unsignedLongLongValue) { audioDetached=YES; break; }
-            if(a && (route==1 || !audioDetached)){
+            if(!NFXIsAudioTrack(route) && i<clipIdentifiers.count) for(NSUInteger j=0;j<linkedIdentifiers.count;j++) if(NFXIsAudioTrack(trackIndices[j].integerValue) && linkedIdentifiers[j].unsignedLongLongValue==clipIdentifiers[i].unsignedLongLongValue) { audioDetached=YES; break; }
+            if(a && (NFXIsAudioTrack(route) || !audioDetached)){
+                NSInteger audioRoute=NFXIsAudioTrack(route) ? route : NFXAudioTrackIndex(0);
                 AVMutableCompositionTrack *audio=[composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
                 NSError *audioError=nil;
-                [audio insertTimeRange:CMTimeRangeMake(sourceStart,sourceDuration) ofTrack:a atTime:timelineStart error:&audioError];
+                if([audio insertTimeRange:CMTimeRangeMake(sourceStart,sourceDuration) ofTrack:a atTime:timelineStart error:&audioError]) {
+                    AVMutableAudioMixInputParameters *parameters=[AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:audio];
+                    [parameters setVolume:[self.audioTrackVolumes[@(audioRoute)] doubleValue] > 0 ? [self.audioTrackVolumes[@(audioRoute)] doubleValue] : (self.audioTrackVolumes[@(audioRoute)] ? 0.0 : 0.82) atTime:kCMTimeZero];
+                    [audioMixParameters addObject:parameters];
+                }
                 if(audioError) NSLog(@"Audio insert failed for %@: %@",sources[i],audioError);
             }
         }
@@ -1942,6 +1948,7 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
             ins.layerInstructions=@[layer]; vc.instructions=@[ins];
         }
         AVPlayerItem *item=[AVPlayerItem playerItemWithAsset:composition];
+        if(audioMixParameters.count) { AVMutableAudioMix *mix=[AVMutableAudioMix audioMix]; mix.inputParameters=audioMixParameters; item.audioMix=mix; }
         if(hasVideo)item.videoComposition=vc;
         [self removeSequenceTimeObserver];
         self.player=[AVPlayer playerWithPlayerItem:item]; self.previewURL=nil; self.playerView.player=self.player; self.playerView.hidden=NO;
@@ -1991,6 +1998,7 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     dispatch_group_notify(group,dispatch_get_main_queue(),^{
         AVMutableComposition *composition=[AVMutableComposition composition];
         AVMutableCompositionTrack *video=[composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+        NSMutableArray<AVAudioMixInputParameters *> *audioMixParameters=[NSMutableArray array];
         CGSize render=CGSizeMake(1920,1080); BOOL hasVideo=NO; NSError *insertError=nil;
         for(NSUInteger i=0;i<assets.count;i++) {
             AVURLAsset *asset=assets[i];
@@ -2007,11 +2015,17 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
                 if(![video insertTimeRange:range ofTrack:v atTime:at error:&insertError]) break;
             }
             BOOL audioDetached=NO;
-            if(route==0 && i<clipIdentifiers.count) for(NSUInteger j=0;j<linkedIdentifiers.count;j++) if(trackIndices[j].integerValue==1 && linkedIdentifiers[j].unsignedLongLongValue==clipIdentifiers[i].unsignedLongLongValue) { audioDetached=YES; break; }
-            if(a && (route==1 || !audioDetached)) {
+            if(!NFXIsAudioTrack(route) && i<clipIdentifiers.count) for(NSUInteger j=0;j<linkedIdentifiers.count;j++) if(NFXIsAudioTrack(trackIndices[j].integerValue) && linkedIdentifiers[j].unsignedLongLongValue==clipIdentifiers[i].unsignedLongLongValue) { audioDetached=YES; break; }
+            if(a && (NFXIsAudioTrack(route) || !audioDetached)) {
+                NSInteger audioRoute=NFXIsAudioTrack(route) ? route : NFXAudioTrackIndex(0);
                 AVMutableCompositionTrack *audio=[composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
                 NSError *audioError=nil;
-                if(![audio insertTimeRange:range ofTrack:a atTime:at error:&audioError] && !insertError) insertError=audioError;
+                if([audio insertTimeRange:range ofTrack:a atTime:at error:&audioError]) {
+                    AVMutableAudioMixInputParameters *parameters=[AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:audio];
+                    NSNumber *volume=self.audioTrackVolumes[@(audioRoute)];
+                    [parameters setVolume:volume ? volume.doubleValue : 0.82 atTime:kCMTimeZero];
+                    [audioMixParameters addObject:parameters];
+                } else if(!insertError) insertError=audioError;
             }
         }
         if(insertError) { self.projectStatus.stringValue=[NSString stringWithFormat:@"Export assembly failed: %@",insertError.localizedDescription]; NSBeep(); return; }
@@ -2030,6 +2044,7 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
         if(!exporter) { self.projectStatus.stringValue=@"This timeline cannot be exported with the selected media."; NSBeep(); return; }
         exporter.outputURL=outputURL; exporter.outputFileType=AVFileTypeQuickTimeMovie; exporter.shouldOptimizeForNetworkUse=YES;
         if(hasVideo) exporter.videoComposition=vc;
+        if(audioMixParameters.count) { AVMutableAudioMix *mix=[AVMutableAudioMix audioMix]; mix.inputParameters=audioMixParameters; exporter.audioMix=mix; }
         self.projectStatus.stringValue=@"Exporting movie…";
         [exporter exportAsynchronouslyWithCompletionHandler:^{
             dispatch_async(dispatch_get_main_queue(),^{
@@ -2139,6 +2154,10 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     self.playerView.hidden = YES;
     self.mixerView = [[AudioMixerView alloc] initWithFrame:self.workspace.bounds];
     self.mixerView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    self.mixerView.audioTracks=[self audioMixerTrackDescriptors];
+    __weak typeof(self) weakSelf=self;
+    self.mixerView.onTrackVolumeChanged=^(NSInteger track,CGFloat volume) { weakSelf.audioTrackVolumes[@(track)]=@(volume); weakSelf.projectStatus.stringValue=[NSString stringWithFormat:@"%@ fader set to %.1f dB; applies to the next playback or export.",NFXTrackName(track),volume>0 ? 20.0*log10(volume) : -INFINITY]; };
+    self.mixerView.onTrackPanChanged=^(NSInteger track,CGFloat pan) { weakSelf.audioTrackPans[@(track)]=@(pan); };
     [self.workspace addSubview:self.mixerView];
     self.mixerButton.title = @"BACK TO EDIT";
 }
