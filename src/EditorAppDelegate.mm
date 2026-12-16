@@ -616,7 +616,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.timelineScrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(12, 8, width - 24, 312)];
     self.timelineScrollView.autoresizingMask = NSViewWidthSizable;
     self.timelineScrollView.hasHorizontalScroller = YES;
-    self.timelineScrollView.hasVerticalScroller = NO;
+    self.timelineScrollView.hasVerticalScroller = YES;
     self.clipList = [[NFXDropView alloc] initWithFrame:NSMakeRect(0, 0, width - 42, 170)];
     ((NFXDropView *)self.clipList).dropLocationHandler = ^(NSArray<NSURL *> *urls, NSPoint point) { [weakSelf insertDroppedURLs:urls atPoint:point]; };
     self.timelineScrollView.documentView = self.clipList;
@@ -1164,9 +1164,12 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         storylineEnd=MAX(storylineEnd,self.clipOffsets[i].doubleValue+self.clipWidths[i].doubleValue);
     CGFloat visibleWidth=MAX(self.rootView.bounds.size.width-42,760);
     CGFloat contentWidth=MAX(visibleWidth,storylineEnd+180);
-    CGFloat contentHeight=170;
-    NSTextField *label=[self text:@"PRIMARY STORYLINE" size:9 color:EditorColor(0.72,0.74,0.82)];
-    label.frame=NSMakeRect(4,15,116,18);
+    CGFloat contentHeight=330;
+    NSTextField *label=[self text:@"PRIMARY VIDEO" size:9 color:EditorColor(0.72,0.74,0.82)];
+    label.frame=NSMakeRect(4,70,116,18);
+    NSTextField *audioLabel=[self text:@"AUDIO TRACK" size:9 color:EditorColor(0.72,0.74,0.82)];
+    audioLabel.frame=NSMakeRect(4,230,116,18);
+    [self.clipList addSubview:audioLabel];
     [self.clipList addSubview:label];
     NFXDropView *lane=[[NFXDropView alloc] initWithFrame:NSMakeRect(124,5,contentWidth-132,160)];
     lane.wantsLayer=YES;
@@ -1187,7 +1190,14 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     ruler.pixelsPerSecond=self.timelinePixelsPerSecond;
     ruler.onScrub=^(CGFloat x) { [weakSelf seekTimelineToX:x]; };
     [lane addSubview:ruler];
+    NSView *audioLane=[[NSView alloc] initWithFrame:NSMakeRect(124,170,contentWidth-132,155)];
+    audioLane.wantsLayer=YES;
+    audioLane.layer.backgroundColor=EditorColor(0.09,0.105,0.115).CGColor;
+    audioLane.layer.cornerRadius=3;
+    [self.clipList addSubview:audioLane];
     for(NSInteger i=0;i<(NSInteger)self.timelineItems.count;i++) {
+        NSView *clipParent=(self.clipTrackIndices[i].integerValue==1) ? audioLane : lane;
+        __weak NSView *weakClipLane=clipParent;
         NSURL *url=self.timelineItems[i];
         NFXClipView *clip=[[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue,3,self.clipWidths[i].doubleValue,132)];
         __weak NFXClipView *weakClip=clip;
@@ -1195,18 +1205,23 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         NSNumber *clipIdentifier=self.clipIdentifiers[i];
         double initialSourceIn=self.clipSourceIns[i].doubleValue;
         double initialSourceDuration=self.clipSourceDurations[i].doubleValue;
-        NSNumber *previousClipIdentifier=i>0 ? self.clipIdentifiers[i-1] : nil;
-        NSURL *previousURL=i>0 ? self.timelineItems[i-1] : nil;
-        double previousSourceIn=i>0 ? self.clipSourceIns[i-1].doubleValue : 0;
-        double previousSourceDuration=i>0 ? self.clipSourceDurations[i-1].doubleValue : 0;
-        NSNumber *nextClipIdentifier=(i+1<self.clipIdentifiers.count) ? self.clipIdentifiers[i+1] : nil;
-        NSURL *nextURL=(i+1<self.timelineItems.count) ? self.timelineItems[i+1] : nil;
-        double nextSourceIn=(i+1<self.clipSourceIns.count) ? self.clipSourceIns[i+1].doubleValue : 0;
-        double nextSourceDuration=(i+1<self.clipSourceDurations.count) ? self.clipSourceDurations[i+1].doubleValue : 0;
+        NSInteger currentTrack=self.clipTrackIndices[i].integerValue;
+        NSNumber *previousClipIdentifier=nil,*nextClipIdentifier=nil;
+        NSURL *previousURL=nil,*nextURL=nil;
+        double previousSourceIn=0,previousSourceDuration=0,nextSourceIn=0,nextSourceDuration=0;
+        CGFloat nearestPreviousEnd=-CGFLOAT_MAX,nearestNextStart=CGFLOAT_MAX;
+        CGFloat currentStart=self.clipOffsets[i].doubleValue,currentEnd=currentStart+self.clipWidths[i].doubleValue;
+        for(NSUInteger neighborIndex=0;neighborIndex<self.timelineItems.count;neighborIndex++) {
+            if(neighborIndex==i || self.clipTrackIndices[neighborIndex].integerValue!=currentTrack) continue;
+            CGFloat neighborStart=self.clipOffsets[neighborIndex].doubleValue;
+            CGFloat neighborEnd=neighborStart+self.clipWidths[neighborIndex].doubleValue;
+            if(neighborEnd<=currentStart && neighborEnd>nearestPreviousEnd) { nearestPreviousEnd=neighborEnd; previousClipIdentifier=self.clipIdentifiers[neighborIndex]; previousURL=self.timelineItems[neighborIndex]; previousSourceIn=self.clipSourceIns[neighborIndex].doubleValue; previousSourceDuration=self.clipSourceDurations[neighborIndex].doubleValue; }
+            if(neighborStart>=currentEnd && neighborStart<nearestNextStart) { nearestNextStart=neighborStart; nextClipIdentifier=self.clipIdentifiers[neighborIndex]; nextURL=self.timelineItems[neighborIndex]; nextSourceIn=self.clipSourceIns[neighborIndex].doubleValue; nextSourceDuration=self.clipSourceDurations[neighborIndex].doubleValue; }
+        }
         clip.clipIdentifier=clipIdentifier;
         clip.onSelect=^{
             EditorAppDelegate *editor=weakSelf;
-            NFXDropView *activeLane=weakLane;
+            NSView *activeLane=weakClipLane;
             if(!editor || !activeLane) return;
             editor.selectedTimelineClipID=clipIdentifier;
             editor.selectedClip=[@{@"url":url,@"id":clipIdentifier,@"index":@(i)} mutableCopy];
@@ -1241,7 +1256,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
                 weakSelf.clipSourceIns[nextIndex]=@(nextFollowingIn);
                 weakSelf.clipSourceDurations[nextIndex]=@(nextFollowingDuration);
                 weakSelf.clipWidths[nextIndex]=@(nextWidth);
-                for(NSView *view in [weakLane.subviews copy]) {
+                for(NSView *view in [weakClipLane.subviews copy]) {
                     if(![view isKindOfClass:[NFXClipView class]]) continue;
                     NFXClipView *neighbor=(NFXClipView *)view;
                     if([neighbor.clipIdentifier isEqual:previousClipIdentifier]) {
@@ -1396,7 +1411,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         clip.toolTip=@"Drag the body to move • drag an edge to trim • Shift-drag the body to slip • Option-drag the body to slide • Option-drag the left edge to roll";
         clip.selected=[self.selectedTimelineClipID isEqual:self.clipIdentifiers[i]];
         [clip setThumbnailURL:url sourceIn:self.clipSourceIns[i].doubleValue duration:self.clipSourceDurations[i].doubleValue];
-        [lane addSubview:clip];
+        [clipParent addSubview:clip];
     }
     self.clipList.frame=NSMakeRect(0,0,contentWidth,contentHeight);
     if(!self.playheadView) {
