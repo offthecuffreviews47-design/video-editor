@@ -17,14 +17,15 @@ A native macOS nonlinear video editor, built in working, testable milestones.
 - Include a standalone C++20 frame-based timeline core with rational frame rates, clip source ranges, split, trim, move, ripple-delete, duration calculation, and undo/redo history.
 - Choose a project frame-rate setting: 23.976, 24, 25, 29.97, 30, 50, 59.94, or 60 fps.
 - Source files remain at their original media frame rates; project frame rate is a separate sequence setting.
+- Relink missing project media by selecting the missing library item and choosing File → Relink Selected Media; all timeline clips using that source update together.
 - Expanded mixer workspace with twelve horizontally scrollable channel strips.
 
 ## Important implementation status
-The timeline now has a real AVFoundation sequence-playback path and a separate frame-based editing core. The current UI clip blocks are not yet fully bound to that core: drag-trimming and splitting still need to write source in/out points into the engine model, and the sequence builder currently appends each timeline source in order using its full source duration. Export, project save/relink, magnetic multi-track edits, and signal-processing mixer routing remain in progress. Mixer strips are still presentation-only.
+The timeline now has a real AVFoundation sequence-playback path and a separate frame-based editing core. The current UI clip blocks are not yet fully bound to that core: drag-trimming and splitting still need to write source in/out points into the engine model, and the sequence builder currently appends each timeline source in order using its full source duration. Export, magnetic multi-track edits, and signal-processing mixer routing remain in progress. Mixer strips are still presentation-only.
 
 ## Product roadmap
-1. Project document model: save/open projects, media relinking, sequence settings and exact rational frame rates.
-2. Timeline engine: real clip instances, source in/out points, track routing, snapping, blade, ripple/roll/slip/slide edits, undo/redo.
+1. Project document model: save/open projects, media relinking, sequence settings and exact rational frame rates. (Initial implementation complete.)
+2. Timeline engine: real clip instances, source in/out points, track routing, snapping, blade, ripple/roll/slip/slide edits, undo/redo. (Primary-storyline split, trim, move, ripple-delete and undo/redo are implemented; snapping and advanced trim modes remain.)
 3. Playback engine: AVMutableComposition-based sequence playback with selected sequence frame duration and mixed source frame rates.
 4. Export: frame-accurate video/audio render pipeline, codecs, resolution and frame-rate controls.
 5. Audio engine: functional multichannel mixer, track faders/pan, buses, sends, inserts, automation and meters shared by playback/export.
