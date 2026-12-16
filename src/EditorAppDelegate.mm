@@ -154,7 +154,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [self setNeedsDisplay:YES];
     if(!url || !isfinite(duration) || duration<=0) return;
 
-    NSUInteger count=(NSUInteger)floor(self.bounds.size.width/150.0);
+    NSUInteger count=(NSUInteger)floor(self.bounds.size.width/180.0);
     count=MIN((NSUInteger)32,MAX((NSUInteger)1,count));
     NSFileManager *fm=[NSFileManager defaultManager];
     NSURL *cacheRoot=[[[fm URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask] firstObject]
@@ -416,7 +416,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.mixerButton.autoresizingMask = NSViewMinXMargin;
     [header addSubview:self.mixerButton];
 
-    CGFloat timelineHeight = 330;
+    CGFloat timelineHeight = 390;
     CGFloat bodyHeight = height - 54 - timelineHeight;
     self.browser = [[NFXDropView alloc] initWithFrame:NSMakeRect(0, timelineHeight, 240, bodyHeight)];
     self.browser.wantsLayer = YES; self.browser.layer.backgroundColor = EditorColor(0.085, 0.09, 0.105).CGColor;
@@ -469,31 +469,31 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.timeline.autoresizingMask = NSViewWidthSizable | NSViewMaxYMargin;
     [self.rootView addSubview:self.timeline];
     NSTextField *timelineTitle = [self text:@"TIMELINE" size:11 color:EditorColor(0.70, 0.72, 0.77)];
-    timelineTitle.frame = NSMakeRect(18, 302, 180, 18);
+    timelineTitle.frame = NSMakeRect(18, 362, 180, 18);
     [self.timeline addSubview:timelineTitle];
     NSButton *appendButton = [NSButton buttonWithTitle:@"＋ ADD TO TIMELINE" target:self action:@selector(addSelectedToTimeline:)];
-    appendButton.frame = NSMakeRect(190, 296, 170, 28);
+    appendButton.frame = NSMakeRect(190, 356, 170, 28);
     [self.timeline addSubview:appendButton];
     NSButton *splitButton = [NSButton buttonWithTitle:@"SPLIT" target:self action:@selector(splitSelectedClip:)];
-    splitButton.frame = NSMakeRect(366, 296, 60, 28);
+    splitButton.frame = NSMakeRect(366, 356, 60, 28);
     [self.timeline addSubview:splitButton];
     NSButton *deleteButton = [NSButton buttonWithTitle:@"DELETE" target:self action:@selector(deleteSelectedClip:)];
-    deleteButton.frame = NSMakeRect(432, 296, 70, 28);
+    deleteButton.frame = NSMakeRect(432, 356, 70, 28);
     [self.timeline addSubview:deleteButton];
     NSButton *playSequenceButton = [NSButton buttonWithTitle:@"PLAY TIMELINE" target:self action:@selector(playSequence:)];
-    playSequenceButton.frame = NSMakeRect(512, 296, 130, 28);
+    playSequenceButton.frame = NSMakeRect(512, 356, 130, 28);
     [self.timeline addSubview:playSequenceButton];
     NSButton *zoomOutButton=[NSButton buttonWithTitle:@"−" target:self action:@selector(zoomOutTimeline:)];
-    zoomOutButton.frame=NSMakeRect(654,296,30,28); [self.timeline addSubview:zoomOutButton];
+    zoomOutButton.frame=NSMakeRect(654,356,30,28); [self.timeline addSubview:zoomOutButton];
     NSButton *zoomInButton=[NSButton buttonWithTitle:@"+" target:self action:@selector(zoomInTimeline:)];
-    zoomInButton.frame=NSMakeRect(688,296,30,28); [self.timeline addSubview:zoomInButton];
+    zoomInButton.frame=NSMakeRect(688,356,30,28); [self.timeline addSubview:zoomInButton];
     NSTextField *zoomReadout=[self text:@"100%" size:10 color:EditorColor(0.65,0.68,0.76)];
-    zoomReadout.frame=NSMakeRect(724,302,54,16); zoomReadout.tag=902; [self.timeline addSubview:zoomReadout];
+    zoomReadout.frame=NSMakeRect(724,362,54,16); zoomReadout.tag=902; [self.timeline addSubview:zoomReadout];
     NSTextField *fpsReadout = [self text:@"Sequence: 30 fps  •  Mixed source frame rates supported" size:10 color:EditorColor(0.53, 0.58, 0.66)];
-    fpsReadout.frame = NSMakeRect(18, 274, 520, 16);
+    fpsReadout.frame = NSMakeRect(18, 334, 520, 16);
     fpsReadout.tag = 901;
     [self.timeline addSubview:fpsReadout];
-    self.timelineScrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(12, 8, width - 24, 252)];
+    self.timelineScrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(12, 8, width - 24, 312)];
     self.timelineScrollView.autoresizingMask = NSViewWidthSizable;
     self.timelineScrollView.hasHorizontalScroller = YES;
     self.timelineScrollView.hasVerticalScroller = NO;
@@ -701,11 +701,11 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         storylineEnd=MAX(storylineEnd,self.clipOffsets[i].doubleValue+self.clipWidths[i].doubleValue);
     CGFloat visibleWidth=MAX(self.rootView.bounds.size.width-42,760);
     CGFloat contentWidth=MAX(visibleWidth,storylineEnd+180);
-    CGFloat contentHeight=112;
+    CGFloat contentHeight=170;
     NSTextField *label=[self text:@"PRIMARY STORYLINE" size:9 color:EditorColor(0.72,0.74,0.82)];
     label.frame=NSMakeRect(4,15,116,18);
     [self.clipList addSubview:label];
-    NFXDropView *lane=[[NFXDropView alloc] initWithFrame:NSMakeRect(124,5,contentWidth-132,102)];
+    NFXDropView *lane=[[NFXDropView alloc] initWithFrame:NSMakeRect(124,5,contentWidth-132,160)];
     lane.wantsLayer=YES;
     lane.layer.backgroundColor=EditorColor(0.105,0.11,0.13).CGColor;
     lane.layer.cornerRadius=3;
@@ -721,7 +721,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [self.clipList addSubview:lane];
     for(NSInteger i=0;i<(NSInteger)self.timelineItems.count;i++) {
         NSURL *url=self.timelineItems[i];
-        NFXClipView *clip=[[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue,3,self.clipWidths[i].doubleValue,96)];
+        NFXClipView *clip=[[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue,3,self.clipWidths[i].doubleValue,150)];
         __weak NFXClipView *weakClip=clip;
         clip.onScrub=^(CGFloat x) { NSPoint p=[lane convertPoint:NSMakePoint(x,0) toView:weakSelf.clipList]; [weakSelf seekTimelineToX:p.x]; };
         clip.onZoom=^(CGFloat magnification,NSPoint point) { [weakSelf zoomTimelineByFactor:exp(magnification)]; };
@@ -751,7 +751,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
                 width=duration*weakSelf.timelinePixelsPerSecond;
             }
             weakSelf.clipWidths[i]=@(width);
-            weakClip.frame=NSMakeRect(x,3,width,96);
+            weakClip.frame=NSMakeRect(x,3,width,150);
             if(edge!=1) weakSelf.clipOffsets[i]=@(x);
         };
         clip.onFinish=^{ weakSelf.selectedClip=[@{@"url":url,@"index":@(i)} mutableCopy]; [weakSelf normalizeMagneticStoryline]; };
