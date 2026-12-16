@@ -753,6 +753,17 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     fpsReadout.frame = NSMakeRect(18, 334, 520, 16);
     fpsReadout.tag = 901;
     [self.timeline addSubview:fpsReadout];
+    NSButton *addVideoTrackButton=[NSButton buttonWithTitle:@"+ VIDEO TRACK" target:self action:@selector(addVideoTrack:)];
+    addVideoTrackButton.frame=NSMakeRect(550,330,112,24);
+    [self.timeline addSubview:addVideoTrackButton];
+    NSButton *addAudioTrackButton=[NSButton buttonWithTitle:@"+ AUDIO TRACK" target:self action:@selector(addAudioTrack:)];
+    addAudioTrackButton.frame=NSMakeRect(668,330,112,24);
+    [self.timeline addSubview:addAudioTrackButton];
+    self.trackPopup=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(790,330,180,24) pullsDown:NO];
+    self.trackPopup.target=self;
+    self.trackPopup.action=@selector(routeSelectedClipToTrack:);
+    [self.timeline addSubview:self.trackPopup];
+    [self rebuildTrackPopup];
     self.timelineScrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(12, 8, width - 24, 312)];
     self.timelineScrollView.autoresizingMask = NSViewWidthSizable;
     self.timelineScrollView.hasHorizontalScroller = YES;
@@ -1558,6 +1569,7 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
             if(!editor || !activeLane) return;
             editor.selectedTimelineClipID=clipIdentifier;
             editor.selectedClip=[@{@"url":url,@"id":clipIdentifier,@"index":@(i)} mutableCopy];
+            [editor rebuildTrackPopup];
             NFXLog(@"TIMELINE_CLIP_SELECTED id=%@ index=%ld",clipIdentifier,(long)i);
             editor.projectStatus.stringValue=[NSString stringWithFormat:@"Selected clip: %@",url.lastPathComponent];
             for(NSView *view in [activeLane.subviews copy]) if([view isKindOfClass:[NFXClipView class]]) { NFXClipView *clipView=(NFXClipView *)view; clipView.selected=(clipView==weakClip); [clipView setNeedsDisplay:YES]; }
