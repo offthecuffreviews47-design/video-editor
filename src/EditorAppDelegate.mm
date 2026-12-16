@@ -1220,6 +1220,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
                 weakSelf.clipSourceDurations[previousIndex]=@(nextPreviousDuration);
                 weakSelf.clipWidths[previousIndex]=@(previousWidth);
                 weakSelf.clipOffsets[i]=@(weakClip.initialX+pixelDelta);
+                weakSelf.clipOffsets[nextIndex]=@(weakClip.initialX+pixelDelta+weakClip.initialWidth);
                 weakSelf.clipSourceIns[nextIndex]=@(nextFollowingIn);
                 weakSelf.clipSourceDurations[nextIndex]=@(nextFollowingDuration);
                 weakSelf.clipWidths[nextIndex]=@(nextWidth);
