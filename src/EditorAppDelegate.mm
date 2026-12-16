@@ -743,14 +743,11 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         [weakSelf insertDroppedURLs:urls atPoint:documentPoint];
     };
     lane.timelineZoomHandler=^(CGFloat magnification,NSPoint point) { [weakSelf zoomTimelineByFactor:exp(magnification)]; };
-    lane.timelineScrubHandler=^(CGFloat laneX) {
-        NSPoint p=[lane convertPoint:NSMakePoint(laneX,0) toView:weakSelf.clipList];
-        [weakSelf seekTimelineToX:p.x];
-    };
+    lane.timelineScrubHandler=^(CGFloat laneX) { [weakSelf seekTimelineToX:laneX]; };
     [self.clipList addSubview:lane];
     NFXTimelineRulerView *ruler=[[NFXTimelineRulerView alloc] initWithFrame:NSMakeRect(0,140,contentWidth-132,20)];
     ruler.pixelsPerSecond=self.timelinePixelsPerSecond;
-    ruler.onScrub=^(CGFloat x) { NSPoint p=[lane convertPoint:NSMakePoint(x,0) toView:weakSelf.clipList]; [weakSelf seekTimelineToX:p.x]; };
+    ruler.onScrub=^(CGFloat x) { [weakSelf seekTimelineToX:x]; };
     [lane addSubview:ruler];
     for(NSInteger i=0;i<(NSInteger)self.timelineItems.count;i++) {
         NSURL *url=self.timelineItems[i];
@@ -807,13 +804,13 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     }
     self.clipList.frame=NSMakeRect(0,0,contentWidth,contentHeight);
     if(!self.playheadView) {
-        self.playheadView=[[NFXPlayheadView alloc] initWithFrame:NSMakeRect(0,0,contentWidth,contentHeight)];
+        self.playheadView=[[NFXPlayheadView alloc] initWithFrame:NSMakeRect(0,0,contentWidth-132,160)];
         self.playheadView.onScrub=^(CGFloat x) { [weakSelf seekTimelineToX:x]; };
-    } else self.playheadView.frame=NSMakeRect(0,0,contentWidth,contentHeight);
+    } else self.playheadView.frame=NSMakeRect(0,0,contentWidth-132,160);
     ((NFXDropView *)self.clipList).timelineZoomHandler=^(CGFloat magnification,NSPoint point) { [weakSelf zoomTimelineByFactor:exp(magnification)]; };
-    ((NFXDropView *)self.clipList).timelineScrubHandler=^(CGFloat x) { [weakSelf seekTimelineToX:x]; };
+    ((NFXDropView *)self.clipList).timelineScrubHandler=nil;
     self.playheadView.playheadX=self.playheadX;
-    [self.clipList addSubview:self.playheadView positioned:NSWindowAbove relativeTo:nil];
+    [lane addSubview:self.playheadView positioned:NSWindowAbove relativeTo:nil];
     ((NFXDropView *)self.clipList).dropLocationHandler=^(NSArray<NSURL *> *urls,NSPoint point) {
         [weakSelf insertDroppedURLs:urls atPoint:point];
     };
