@@ -879,10 +879,13 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     order.reserve(count);
     for(size_t i=0;i<count;i++) order.push_back(i);
     std::stable_sort(order.begin(),order.end(),[self](size_t a,size_t b) {
+        NSInteger trackA=self.clipTrackIndices[a].integerValue,trackB=self.clipTrackIndices[b].integerValue;
+        if(trackA!=trackB) return trackA<trackB;
         return self.clipOffsets[a].doubleValue<self.clipOffsets[b].doubleValue;
     });
     std::vector<nocturne::Clip> clips;
     clips.reserve(count);
+    int64_t primaryStart=0;
     for(size_t index : order) {
         NSURL *url=self.timelineItems[index];
         double sourceInSeconds=self.clipSourceIns[index].doubleValue;
@@ -893,8 +896,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         uint64_t identifier=self.clipIdentifiers[index].unsignedLongLongValue;
         if(identifier==0) return NO;
         int32_t track=(int32_t)MAX(0,MIN(1,self.clipTrackIndices[index].intValue));
-        int64_t timelineStart=(int64_t)llround(MAX(0.0,(self.clipOffsets[index].doubleValue-4.0)/MAX(1.0,self.timelinePixelsPerSecond))*fps);
+        int64_t timelineStart=track==0 ? primaryStart : (int64_t)llround(MAX(0.0,(self.clipOffsets[index].doubleValue-4.0)/MAX(1.0,self.timelinePixelsPerSecond))*fps);
         clips.push_back({identifier,std::string(url.absoluteString.UTF8String ?: ""),timelineStart,sourceIn,sourceIn+sourceDuration,1.0,true,track});
+        if(track==0) primaryStart+=sourceDuration;
     }
     return _timelineEngine.replaceAll(std::move(clips),!resetUndoHistory);
 }
