@@ -53,6 +53,54 @@ static void NFXLog(NSString *format, ...) {
 static void NFXUncaughtExceptionHandler(NSException *exception) {
     NFXLog(@"UNCAUGHT_OBJC_EXCEPTION name=%@ reason=%@ stack=%@",exception.name,exception.reason,exception.callStackSymbols);
 }
+static NSArray<AVVideoCompositionInstruction *> *NFXBuildVideoInstructions(
+    NSArray<AVMutableCompositionTrack *> *tracks,
+    NSArray<NSNumber *> *laneIndices,
+    NSArray<NSNumber *> *startSeconds,
+    NSArray<NSNumber *> *endSeconds,
+    NSArray<NSValue *> *transforms,
+    CMTime totalDuration) {
+    NSMutableArray<NSNumber *> *boundaries=[NSMutableArray arrayWithObjects:@0,@(CMTimeGetSeconds(totalDuration)),nil];
+    for(NSUInteger i=0;i<startSeconds.count;i++) {
+        [boundaries addObject:startSeconds[i]];
+        [boundaries addObject:endSeconds[i]];
+    }
+    [boundaries sortUsingComparator:^NSComparisonResult(NSNumber *a,NSNumber *b) {
+        return [a compare:b];
+    }];
+    NSMutableArray<NSNumber *> *unique=[NSMutableArray array];
+    for(NSNumber *value in boundaries) {
+        if(unique.count==0 || fabs(value.doubleValue-unique.lastObject.doubleValue)>0.0001) [unique addObject:value];
+    }
+    NSMutableArray<AVVideoCompositionInstruction *> *instructions=[NSMutableArray array];
+    for(NSUInteger boundary=0;boundary+1<unique.count;boundary++) {
+        double start=unique[boundary].doubleValue;
+        double end=unique[boundary+1].doubleValue;
+        if(end-start<0.0001) continue;
+        NSMutableArray<NSNumber *> *active=[NSMutableArray array];
+        for(NSUInteger i=0;i<tracks.count;i++)
+            if(startSeconds[i].doubleValue<end && endSeconds[i].doubleValue>start) [active addObject:@(i)];
+        [active sortUsingComparator:^NSComparisonResult(NSNumber *a,NSNumber *b) {
+            NSInteger laneA=laneIndices[a.unsignedIntegerValue].integerValue;
+            NSInteger laneB=laneIndices[b.unsignedIntegerValue].integerValue;
+            if(laneA!=laneB) return laneA>laneB ? NSOrderedAscending : NSOrderedDescending;
+            return a.unsignedIntegerValue>b.unsignedIntegerValue ? NSOrderedAscending : NSOrderedDescending;
+        }];
+        NSMutableArray<AVVideoCompositionLayerInstruction *> *layers=[NSMutableArray arrayWithCapacity:active.count];
+        for(NSNumber *item in active) {
+            NSUInteger i=item.unsignedIntegerValue;
+            AVMutableVideoCompositionLayerInstruction *layer=[AVMutableVideoCompositionLayerInstruction videoCompositionLayerInstructionWithAssetTrack:tracks[i]];
+            [layer setTransform:transforms[i].CGAffineTransformValue atTime:CMTimeMakeWithSeconds(start,600)];
+            [layers addObject:layer];
+        }
+        AVMutableVideoCompositionInstruction *instruction=[AVMutableVideoCompositionInstruction videoCompositionInstruction];
+        instruction.timeRange=CMTimeRangeMake(CMTimeMakeWithSeconds(start,600),CMTimeMakeWithSeconds(end-start,600));
+        instruction.layerInstructions=layers;
+        [instructions addObject:instruction];
+    }
+    return instructions;
+}
+
 static nocturne::Rational NFXFrameRate(NSString *value) {
     if([value isEqualToString:@"23.976"]) return {24000,1001};
     if([value isEqualToString:@"29.97"]) return {30000,1001};
@@ -1897,7 +1945,11 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
             }
         }
         AVMutableComposition *composition=[AVMutableComposition composition];
-        AVMutableCompositionTrack *video=[composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+        NSMutableArray<AVMutableCompositionTrack *> *videoTracks=[NSMutableArray array];
+        NSMutableArray<NSNumber *> *videoLaneIndices=[NSMutableArray array];
+        NSMutableArray<NSNumber *> *videoStartSeconds=[NSMutableArray array];
+        NSMutableArray<NSNumber *> *videoEndSeconds=[NSMutableArray array];
+        NSMutableArray<NSValue *> *videoTransforms=[NSMutableArray array];
         NSMutableArray<AVAudioMixInputParameters *> *audioMixParameters=[NSMutableArray array];
         CGSize render=CGSizeMake(1920,1080);
         BOOL hasVideo=NO;
@@ -1915,8 +1967,15 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
             NSInteger route=i<trackIndices.count ? trackIndices[i].integerValue : 0;
             if(!NFXIsAudioTrack(route) && v){
                 if(!hasVideo && v.naturalSize.width>0 && v.naturalSize.height>0){render=CGSizeMake(fabs(v.naturalSize.width),fabs(v.naturalSize.height));hasVideo=YES;}
-                [video insertTimeRange:CMTimeRangeMake(sourceStart,sourceDuration) ofTrack:v atTime:timelineStart error:&error];
-                if(error) NSLog(@"Video insert failed for %@: %@",sources[i],error);
+                AVMutableCompositionTrack *video=[composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+                if([video insertTimeRange:CMTimeRangeMake(sourceStart,sourceDuration) ofTrack:v atTime:timelineStart error:&error]) {
+                    [videoTracks addObject:video];
+                    [videoLaneIndices addObject:@(route)];
+                    double start=CMTimeGetSeconds(timelineStart);
+                    [videoStartSeconds addObject:@(start)];
+                    [videoEndSeconds addObject:@(start+dur)];
+                    [videoTransforms addObject:[NSValue valueWithCGAffineTransform:v.preferredTransform]];
+                } else if(error) NSLog(@"Video insert failed for %@: %@",sources[i],error);
             }
             BOOL audioDetached=NO;
             if(!NFXIsAudioTrack(route) && i<clipIdentifiers.count) for(NSUInteger j=0;j<linkedIdentifiers.count;j++) if(NFXIsAudioTrack(trackIndices[j].integerValue) && linkedIdentifiers[j].unsignedLongLongValue==clipIdentifiers[i].unsignedLongLongValue) { audioDetached=YES; break; }
@@ -1941,12 +2000,7 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
         if(CMTimeCompare(total,kCMTimeZero)<=0){self.projectStatus.stringValue=@"No playable clips in timeline";NSBeep();return;}
         AVMutableVideoComposition *vc=[AVMutableVideoComposition videoComposition];
         vc.renderSize=render; vc.frameDuration=CMTimeMake(d,n);
-        if(hasVideo){
-            AVMutableVideoCompositionInstruction *ins=[AVMutableVideoCompositionInstruction videoCompositionInstruction];
-            ins.timeRange=CMTimeRangeMake(kCMTimeZero,total);
-            AVMutableVideoCompositionLayerInstruction *layer=[AVMutableVideoCompositionLayerInstruction videoCompositionLayerInstructionWithAssetTrack:video];
-            ins.layerInstructions=@[layer]; vc.instructions=@[ins];
-        }
+        if(videoTracks.count) vc.instructions=NFXBuildVideoInstructions(videoTracks,videoLaneIndices,videoStartSeconds,videoEndSeconds,videoTransforms,total);
         AVPlayerItem *item=[AVPlayerItem playerItemWithAsset:composition];
         if(audioMixParameters.count) { AVMutableAudioMix *mix=[AVMutableAudioMix audioMix]; mix.inputParameters=audioMixParameters; item.audioMix=mix; }
         if(hasVideo)item.videoComposition=vc;
@@ -2012,7 +2066,14 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
             NSInteger route=i<trackIndices.count ? trackIndices[i].integerValue : 0;
             if(!NFXIsAudioTrack(route) && v) {
                 if(!hasVideo && v.naturalSize.width>0 && v.naturalSize.height>0) { render=CGSizeMake(fabs(v.naturalSize.width),fabs(v.naturalSize.height)); hasVideo=YES; }
+                AVMutableCompositionTrack *video=[composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
                 if(![video insertTimeRange:range ofTrack:v atTime:at error:&insertError]) break;
+                [videoTracks addObject:video];
+                [videoLaneIndices addObject:@(route)];
+                double start=CMTimeGetSeconds(at);
+                [videoStartSeconds addObject:@(start)];
+                [videoEndSeconds addObject:@(start+sourceDuration)];
+                [videoTransforms addObject:[NSValue valueWithCGAffineTransform:v.preferredTransform]];
             }
             BOOL audioDetached=NO;
             if(!NFXIsAudioTrack(route) && i<clipIdentifiers.count) for(NSUInteger j=0;j<linkedIdentifiers.count;j++) if(NFXIsAudioTrack(trackIndices[j].integerValue) && linkedIdentifiers[j].unsignedLongLongValue==clipIdentifiers[i].unsignedLongLongValue) { audioDetached=YES; break; }
@@ -2034,12 +2095,7 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
         if(CMTimeCompare(total,kCMTimeZero)<=0) { self.projectStatus.stringValue=@"Nothing to export."; return; }
         AVMutableVideoComposition *vc=[AVMutableVideoComposition videoComposition];
         vc.renderSize=render; vc.frameDuration=CMTimeMake(d,n);
-        if(hasVideo) {
-            AVMutableVideoCompositionInstruction *instruction=[AVMutableVideoCompositionInstruction videoCompositionInstruction];
-            instruction.timeRange=CMTimeRangeMake(kCMTimeZero,total);
-            AVMutableVideoCompositionLayerInstruction *layer=[AVMutableVideoCompositionLayerInstruction videoCompositionLayerInstructionWithAssetTrack:video];
-            instruction.layerInstructions=@[layer]; vc.instructions=@[instruction];
-        }
+        if(videoTracks.count) vc.instructions=NFXBuildVideoInstructions(videoTracks,videoLaneIndices,videoStartSeconds,videoEndSeconds,videoTransforms,total);
         AVAssetExportSession *exporter=[[AVAssetExportSession alloc] initWithAsset:composition presetName:AVAssetExportPresetHighestQuality];
         if(!exporter) { self.projectStatus.stringValue=@"This timeline cannot be exported with the selected media."; NSBeep(); return; }
         exporter.outputURL=outputURL; exporter.outputFileType=AVFileTypeQuickTimeMovie; exporter.shouldOptimizeForNetworkUse=YES;
