@@ -24,6 +24,7 @@ struct Clip {
     double playbackRate{1.0};
     bool enabled{true};
     int32_t trackIndex{0};
+    uint64_t linkedClipId{0};
     int64_t duration() const noexcept { return std::max<int64_t>(0, sourceOut - sourceIn); }
     int64_t timelineEnd() const noexcept { return timelineStart + static_cast<int64_t>(duration() / std::max(0.000001, playbackRate)); }
 };
@@ -36,6 +37,8 @@ public:
     const std::vector<Clip>& clips() const noexcept { return clips_; }
     uint64_t insert(std::string source, int64_t sourceDurationFrames, int64_t timelineStart = -1, int32_t trackIndex = 0);
     bool replaceAll(std::vector<Clip> clips, bool createUndoSnapshot = true);
+    uint64_t duplicateToTrack(uint64_t clipId, int32_t trackIndex);
+    bool removeClip(uint64_t clipId);
     bool split(uint64_t clipId, int64_t timelineFrame);
     bool trimLeft(uint64_t clipId, int64_t newTimelineStart);
     bool trimRight(uint64_t clipId, int64_t newTimelineEnd);
