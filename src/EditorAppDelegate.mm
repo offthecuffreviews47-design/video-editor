@@ -1924,6 +1924,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     __weak AVPlayer *weakPlayer=player;
     self.sequenceObserverPlayer=player;
     NFXLog(@"PLAYHEAD_FOLLOW_OBSERVER_ATTACHED mode=preview");
+    __block double lastLoggedPreviewTime=-1.0;
     self.sequenceTimeObserver=[player addPeriodicTimeObserverForInterval:CMTimeMake(1,10)
                                                                     queue:dispatch_get_main_queue()
                                                                usingBlock:^(CMTime time) {
@@ -1938,6 +1939,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             if(sourceTime+0.01<sourceIn || sourceTime>sourceIn+duration+0.05) continue;
             CGFloat x=editor.clipOffsets[i].doubleValue+(sourceTime-sourceIn)*editor.timelinePixelsPerSecond;
             [editor updateTimelinePlayheadAtX:x];
+            if(lastLoggedPreviewTime<0 || sourceTime-lastLoggedPreviewTime>=2.0) { NFXLog(@"PLAYHEAD_FOLLOW_TICK mode=preview source_time=%.2f timeline_x=%.1f",sourceTime,x); lastLoggedPreviewTime=sourceTime; }
             return;
         }
     }];
@@ -1950,6 +1952,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     __weak AVPlayer *weakPlayer=player;
     self.sequenceObserverPlayer=player;
     NFXLog(@"PLAYHEAD_FOLLOW_OBSERVER_ATTACHED mode=sequence");
+    __block double lastLoggedSequenceTime=-1.0;
     self.sequenceTimeObserver=[player addPeriodicTimeObserverForInterval:CMTimeMake(1,10)
                                                                     queue:dispatch_get_main_queue()
                                                                usingBlock:^(CMTime time) {
@@ -1959,6 +1962,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         if(!isfinite(seconds) || seconds<0 || !editor.playheadView) return;
         CGFloat x=4.0+seconds*editor.timelinePixelsPerSecond;
         [editor updateTimelinePlayheadAtX:x];
+        if(lastLoggedSequenceTime<0 || seconds-lastLoggedSequenceTime>=2.0) { NFXLog(@"PLAYHEAD_FOLLOW_TICK mode=sequence seconds=%.2f timeline_x=%.1f",seconds,x); lastLoggedSequenceTime=seconds; }
     }];
 }
 
