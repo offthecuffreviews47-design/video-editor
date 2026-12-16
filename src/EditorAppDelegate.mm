@@ -216,6 +216,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic) CGFloat downX,initialX,initialWidth;
 @property(nonatomic) BOOL trim;
 @property(nonatomic) BOOL selected;
+@property(nonatomic) BOOL audioOnlyDisplay;
 @property(nonatomic) BOOL didMove;
 @property(nonatomic) NSInteger trimEdge;
 - (void)setThumbnailURL:(NSURL *)url sourceIn:(double)sourceIn duration:(double)duration;
@@ -442,7 +443,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         }
         [NSGraphicsContext restoreGraphicsState];
     } else {
-        [[NSColor colorWithCalibratedRed:.22 green:.17 blue:.34 alpha:1] setFill];
+        if(self.audioOnlyDisplay) [[NSColor colorWithCalibratedRed:.08 green:.18 blue:.17 alpha:1] setFill];
+        else [[NSColor colorWithCalibratedRed:.22 green:.17 blue:.34 alpha:1] setFill];
         NSRectFill(bounds);
     }
     if(self.audioWaveform.count>1) {
@@ -1595,11 +1597,13 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         };
         clip.wantsLayer=YES;
         clip.layer.cornerRadius=3;
-        clip.displayTitle=url.lastPathComponent;
+        BOOL audioOnly=(self.clipTrackIndices[i].integerValue==1);
+        clip.audioOnlyDisplay=audioOnly;
+        clip.displayTitle=audioOnly ? [@"♪  " stringByAppendingString:url.lastPathComponent] : url.lastPathComponent;
         clip.toolTip=@"Drag the body to move • drag an edge to trim • Shift-drag the body to slip • Option-drag the body to slide • Option-drag the left edge to roll";
         clip.selected=[self.selectedTimelineClipID isEqual:self.clipIdentifiers[i]];
-        [clip setThumbnailURL:url sourceIn:self.clipSourceIns[i].doubleValue duration:self.clipSourceDurations[i].doubleValue];
-        if(self.clipTrackIndices[i].integerValue==1) [clip setAudioWaveformURL:url sourceIn:self.clipSourceIns[i].doubleValue duration:self.clipSourceDurations[i].doubleValue];
+        if(audioOnly) [clip setAudioWaveformURL:url sourceIn:self.clipSourceIns[i].doubleValue duration:self.clipSourceDurations[i].doubleValue];
+        else [clip setThumbnailURL:url sourceIn:self.clipSourceIns[i].doubleValue duration:self.clipSourceDurations[i].doubleValue];
         [clipParent addSubview:clip];
     }
     self.clipList.frame=NSMakeRect(0,0,contentWidth,contentHeight);
