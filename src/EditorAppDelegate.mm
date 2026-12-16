@@ -218,6 +218,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     else [super magnifyWithEvent:e];
 }
 - (void)setThumbnailURL:(NSURL *)url sourceIn:(double)sourceIn duration:(double)duration {
+    [self.thumbnailGenerator cancelAllCGImageGeneration];
+    self.thumbnailGenerator=nil;
     self.thumbnailURL=url;
     self.thumbnailSourceIn=MAX(0,sourceIn);
     self.thumbnailDuration=MAX(0.05,duration);
@@ -227,8 +229,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [self setNeedsDisplay:YES];
     if(!url || !isfinite(duration) || duration<=0) return;
 
-    NSUInteger count=(NSUInteger)ceil(self.thumbnailDuration/1.5);
-    count=MIN((NSUInteger)32,MAX((NSUInteger)1,count));
+    NSUInteger count=(NSUInteger)ceil(self.thumbnailDuration/5.0);
+    count=MIN((NSUInteger)12,MAX((NSUInteger)1,count));
     NSFileManager *fm=[NSFileManager defaultManager];
     NSURL *cacheRoot=[[[fm URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask] firstObject]
                       URLByAppendingPathComponent:@"NOCTURNEVideo/TimelineThumbnails" isDirectory:YES];
@@ -264,7 +266,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     AVAssetImageGenerator *generator=[[AVAssetImageGenerator alloc] initWithAsset:asset];
     self.thumbnailGenerator=generator;
     generator.appliesPreferredTrackTransform=YES;
-    generator.maximumSize=CGSizeMake(640,360);
+    generator.maximumSize=CGSizeMake(320,180);
     generator.requestedTimeToleranceBefore=CMTimeMake(1,30);
     generator.requestedTimeToleranceAfter=CMTimeMake(1,30);
     NSMutableArray<NSValue *> *times=[NSMutableArray arrayWithCapacity:count];
@@ -602,12 +604,142 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [am addItemWithTitle:@"Quit NOCTURNE Video" action:@selector(terminate:) keyEquivalent:@"q"];
     app.submenu=am; [main addItem:app];
     NSMenuItem *file=[[NSMenuItem alloc] initWithTitle:@"File" action:nil keyEquivalent:@""]; NSMenu *fm=[[NSMenu alloc] initWithTitle:@"File"];
+    NSMenuItem *openProject=[[NSMenuItem alloc] initWithTitle:@"Open Project…" action:@selector(openProject:) keyEquivalent:@"o"]; openProject.keyEquivalentModifierMask=NSEventModifierFlagCommand; openProject.target=self; [fm addItem:openProject];
+    NSMenuItem *saveProject=[[NSMenuItem alloc] initWithTitle:@"Save Project" action:@selector(saveProject:) keyEquivalent:@"s"]; saveProject.keyEquivalentModifierMask=NSEventModifierFlagCommand; saveProject.target=self; [fm addItem:saveProject];
     NSMenuItem *imp=[[NSMenuItem alloc] initWithTitle:@"Import Media…" action:@selector(importMedia:) keyEquivalent:@"i"]; imp.keyEquivalentModifierMask=NSEventModifierFlagCommand; imp.target=self; [fm addItem:imp];
     NSMenuItem *diagnostics=[[NSMenuItem alloc] initWithTitle:@"Open Diagnostic Log" action:@selector(openDiagnosticLog:) keyEquivalent:@""]; diagnostics.target=self; [fm addItem:diagnostics];
     [fm addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"]; file.submenu=fm; [main addItem:file];
     NSMenuItem *edit=[[NSMenuItem alloc] initWithTitle:@"Edit" action:nil keyEquivalent:@""]; NSMenu *em=[[NSMenu alloc] initWithTitle:@"Edit"];
     NSMenuItem *sp=[[NSMenuItem alloc] initWithTitle:@"Split Selected Clip" action:@selector(splitSelectedClip:) keyEquivalent:@"b"]; sp.keyEquivalentModifierMask=NSEventModifierFlagCommand; sp.target=self; [em addItem:sp];
     NSMenuItem *del=[[NSMenuItem alloc] initWithTitle:@"Delete Selected Clip" action:@selector(deleteSelectedClip:) keyEquivalent:@""]; del.target=self; [em addItem:del]; NSMenuItem *play=[[NSMenuItem alloc] initWithTitle:@"Play Timeline" action:@selector(playSequence:) keyEquivalent:@" "]; play.keyEquivalentModifierMask=NSEventModifierFlagCommand; play.target=self; [em addItem:play]; edit.submenu=em; [main addItem:edit]; NSApp.mainMenu=main;
+}
+- (NSURL *)projectURLFromPanel:(BOOL)saving {
+    NSSavePanel *save=saving ? [NSSavePanel savePanel] : nil;
+    NSOpenPanel *open=saving ? nil : [NSOpenPanel openPanel];
+    if(saving) {
+        save.title=@"Save NOCTURNE Project";
+        save.nameFieldStringValue=@"Untitled.nocturne";
+        save.allowedFileTypes=@[@"nocturne"];
+        save.canCreateDirectories=YES;
+        return [save runModal]==NSModalResponseOK ? save.URL : nil;
+    }
+    open.title=@"Open NOCTURNE Project";
+    open.allowedFileTypes=@[@"nocturne"];
+    open.allowsMultipleSelection=NO;
+    open.canChooseDirectories=NO;
+    open.canChooseFiles=YES;
+    return [open runModal]==NSModalResponseOK ? open.URL : nil;
+}
+- (void)saveProject:(id)sender {
+    (void)sender;
+    if(self.timelineItems.count!=self.clipSourceIns.count || self.timelineItems.count!=self.clipSourceDurations.count) {
+        self.projectStatus.stringValue=@"Cannot save: timeline clip data is inconsistent.";
+        return;
+    }
+    NSMutableArray *media=[NSMutableArray arrayWithCapacity:self.mediaItems.count];
+    for(NSURL *url in self.mediaItems) [media addObject:url.absoluteString ?: @""];
+    NSMutableArray *clips=[NSMutableArray arrayWithCapacity:self.timelineItems.count];
+    for(NSUInteger i=0;i<self.timelineItems.count;i++) {
+        [clips addObject:@{
+            @"mediaURL":self.timelineItems[i].absoluteString ?: @"",
+            @"sourceInSeconds":self.clipSourceIns[i],
+            @"durationSeconds":self.clipSourceDurations[i]
+        }];
+    }
+    NSDictionary *document=@{
+        @"format":@"com.nocturne.video-project",
+        @"schemaVersion":@1,
+        @"sequenceFrameRate":self.frameRatePopup.titleOfSelectedItem ?: @"30",
+        @"media":media,
+        @"clips":clips
+    };
+    NSError *error=nil;
+    NSData *data=[NSJSONSerialization dataWithJSONObject:document options:NSJSONWritingPrettyPrinted error:&error];
+    if(!data) {
+        self.projectStatus.stringValue=[NSString stringWithFormat:@"Could not encode project: %@",error.localizedDescription ?: @"Unknown error"];
+        return;
+    }
+    NSURL *url=[self projectURLFromPanel:YES];
+    if(!url) return;
+    if(![[url.pathExtension lowercaseString] isEqualToString:@"nocturne"]) url=[url URLByAppendingPathExtension:@"nocturne"];
+    if(![data writeToURL:url options:NSDataWritingAtomic error:&error]) {
+        self.projectStatus.stringValue=[NSString stringWithFormat:@"Could not save project: %@",error.localizedDescription ?: @"Unknown error"];
+        NFXLog(@"PROJECT_SAVE_FAILED error=%@",error.localizedDescription);
+        return;
+    }
+    NFXLog(@"PROJECT_SAVED clips=%lu media=%lu",(unsigned long)clips.count,(unsigned long)media.count);
+    self.projectStatus.stringValue=[NSString stringWithFormat:@"Project saved: %@",url.lastPathComponent];
+}
+- (void)openProject:(id)sender {
+    (void)sender;
+    NSURL *url=[self projectURLFromPanel:NO];
+    if(!url) return;
+    NSError *error=nil;
+    NSData *data=[NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:&error];
+    id parsed=data ? [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:&error] : nil;
+    if(![parsed isKindOfClass:[NSDictionary class]] ||
+       ![parsed[@"format"] isEqual:@"com.nocturne.video-project"] ||
+       [parsed[@"schemaVersion"] integerValue]!=1 ||
+       ![parsed[@"media"] isKindOfClass:[NSArray class]] ||
+       ![parsed[@"clips"] isKindOfClass:[NSArray class]]) {
+        self.projectStatus.stringValue=[NSString stringWithFormat:@"Could not open project: %@",error.localizedDescription ?: @"Unsupported or invalid project file."];
+        NFXLog(@"PROJECT_OPEN_FAILED error=%@",error.localizedDescription ?: @"invalid_schema");
+        return;
+    }
+    NSMutableArray<NSURL *> *media=[NSMutableArray array];
+    for(id value in parsed[@"media"]) {
+        NSURL *mediaURL=[value isKindOfClass:[NSString class]] ? [NSURL URLWithString:value] : nil;
+        if(!mediaURL.isFileURL) {
+            self.projectStatus.stringValue=@"Could not open project: a media reference is invalid.";
+            return;
+        }
+        if(![media containsObject:mediaURL]) [media addObject:mediaURL];
+    }
+    NSMutableArray<NSURL *> *timeline=[NSMutableArray array];
+    NSMutableArray<NSNumber *> *sourceIns=[NSMutableArray array];
+    NSMutableArray<NSNumber *> *durations=[NSMutableArray array];
+    for(id clip in parsed[@"clips"]) {
+        if(![clip isKindOfClass:[NSDictionary class]]) {
+            self.projectStatus.stringValue=@"Could not open project: a clip record is invalid.";
+            return;
+        }
+        NSURL *mediaURL=[clip[@"mediaURL"] isKindOfClass:[NSString class]] ? [NSURL URLWithString:clip[@"mediaURL"]] : nil;
+        NSNumber *sourceIn=[clip[@"sourceInSeconds"] isKindOfClass:[NSNumber class]] ? clip[@"sourceInSeconds"] : nil;
+        NSNumber *duration=[clip[@"durationSeconds"] isKindOfClass:[NSNumber class]] ? clip[@"durationSeconds"] : nil;
+        if(!mediaURL.isFileURL || !sourceIn || !duration || !isfinite(sourceIn.doubleValue) || sourceIn.doubleValue<0 ||
+           !isfinite(duration.doubleValue) || duration.doubleValue<=0) {
+            self.projectStatus.stringValue=@"Could not open project: a clip has invalid timing or media.";
+            return;
+        }
+        if(![media containsObject:mediaURL]) [media addObject:mediaURL];
+        [timeline addObject:mediaURL];
+        [sourceIns addObject:sourceIn];
+        [durations addObject:duration];
+    }
+    self.mediaItems=media;
+    self.timelineItems=timeline;
+    self.clipSourceIns=sourceIns;
+    self.clipSourceDurations=durations;
+    self.clipWidths=[NSMutableArray arrayWithCapacity:durations.count];
+    self.clipOffsets=[NSMutableArray arrayWithCapacity:durations.count];
+    for(NSNumber *duration in durations) {
+        [self.clipWidths addObject:@(MAX(48.0,duration.doubleValue*self.timelinePixelsPerSecond))];
+        [self.clipOffsets addObject:@0];
+    }
+    NSString *fps=[parsed[@"sequenceFrameRate"] isKindOfClass:[NSString class]] ? parsed[@"sequenceFrameRate"] : @"30";
+    if([self.frameRatePopup itemTitles].count && [[self.frameRatePopup itemTitles] containsObject:fps])
+        [self.frameRatePopup selectItemWithTitle:fps];
+    [self changeFrameRate:nil];
+    self.selectedMediaURL=self.mediaItems.firstObject;
+    self.selectedClip=nil;
+    [self rebuildMediaLibrary];
+    [self normalizeMagneticStoryline];
+    NSUInteger missing=0;
+    for(NSURL *mediaURL in self.mediaItems) if(![[NSFileManager defaultManager] fileExistsAtPath:mediaURL.path]) missing++;
+    self.projectStatus.stringValue=missing
+        ? [NSString stringWithFormat:@"Project opened with %lu missing media item(s); relink is a future step.",(unsigned long)missing]
+        : [NSString stringWithFormat:@"Project opened: %@ • %lu clip(s)",url.lastPathComponent,(unsigned long)timeline.count];
+    NFXLog(@"PROJECT_OPENED clips=%lu media=%lu missing=%lu",(unsigned long)timeline.count,(unsigned long)media.count,(unsigned long)missing);
 }
 - (void)addMediaURLs:(NSArray<NSURL *> *)urls {
     for (NSURL *u in urls) {
