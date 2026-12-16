@@ -333,6 +333,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic, strong) NSScrollView *timelineScrollView;
 @property(nonatomic, strong) AVPlayerView *playerView;
 @property(nonatomic, strong) AVPlayer *player;
+@property(nonatomic, strong) AVPlayerItem *observedPreviewItem;
 @property(nonatomic, strong) NSURL *previewURL;
 @property(nonatomic, strong) NFXPlayheadView *playheadView;
 @property(nonatomic, strong) AudioMixerView *mixerView;
@@ -553,12 +554,39 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [self rebuildMediaLibrary];
     self.projectStatus.stringValue = [NSString stringWithFormat:@"%lu media item(s) imported • %@ selected", (unsigned long)self.mediaItems.count, self.selectedMediaURL.lastPathComponent ?: @"no media"];
 }
-- (void)appendURLToTimeline:(NSURL *)url {
+- (void)loadDurationForURL:(NSURL *)url completion:(void (^)(double duration, NSError *error))completion {
     if(!url) return;
     AVURLAsset *asset=[AVURLAsset URLAssetWithURL:url options:nil];
-    double seconds=CMTimeGetSeconds(asset.duration);
-    if(!isfinite(seconds) || seconds<=0) seconds=4.0;
-    [self insertURLToTimeline:url duration:seconds atIndex:self.timelineItems.count];
+    [asset loadValuesAsynchronouslyForKeys:@[@"duration"] completionHandler:^{
+        NSError *loadError=nil;
+        AVKeyValueStatus status=[asset statusOfValueForKey:@"duration" error:&loadError];
+        double seconds=status==AVKeyValueStatusLoaded ? CMTimeGetSeconds(asset.duration) : NAN;
+        if(status!=AVKeyValueStatusLoaded && !loadError) {
+            loadError=[NSError errorWithDomain:@"NOCTURNEVideo.MediaImport" code:1
+                                      userInfo:@{NSLocalizedDescriptionKey:@"AVFoundation could not load this media file's duration."}];
+        }
+        NSString *ext=url.pathExtension.lowercaseString;
+        BOOL stillImage=[@[@"jpg",@"jpeg",@"png",@"tif",@"tiff"] containsObject:ext];
+        if(status==AVKeyValueStatusLoaded && (!isfinite(seconds) || seconds<=0) && stillImage) seconds=4.0;
+        else if(status==AVKeyValueStatusLoaded && (!isfinite(seconds) || seconds<=0)) {
+            loadError=[NSError errorWithDomain:@"NOCTURNEVideo.MediaImport" code:2
+                                      userInfo:@{NSLocalizedDescriptionKey:@"The media file has no usable duration."}];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if(completion) completion(seconds,loadError);
+        });
+    }];
+}
+- (void)appendURLToTimeline:(NSURL *)url {
+    if(!url) return;
+    self.projectStatus.stringValue=[NSString stringWithFormat:@"Reading media: %@",url.lastPathComponent];
+    [self loadDurationForURL:url completion:^(double seconds,NSError *error) {
+        if(error) {
+            self.projectStatus.stringValue=[NSString stringWithFormat:@"Could not add %@: %@",url.lastPathComponent,error.localizedDescription];
+            return;
+        }
+        [self insertURLToTimeline:url duration:seconds atIndex:self.timelineItems.count];
+    }];
 }
 - (void)insertURLToTimeline:(NSURL *)url duration:(double)seconds atIndex:(NSUInteger)index {
     if(!url || !isfinite(seconds) || seconds<=0) return;
@@ -583,13 +611,21 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         if(x<midpoint) break;
         index++;
     }
-    for(NSURL *url in urls) {
+    __block void (^insertNext)(NSUInteger);
+    insertNext=^(NSUInteger offset) {
+        if(offset>=urls.count) return;
+        NSURL *url=urls[offset];
         [self addMediaURLs:@[url]];
-        AVURLAsset *asset=[AVURLAsset URLAssetWithURL:url options:nil];
-        double seconds=CMTimeGetSeconds(asset.duration);
-        if(!isfinite(seconds)||seconds<=0) seconds=4.0;
-        [self insertURLToTimeline:url duration:seconds atIndex:index++];
-    }
+        [self loadDurationForURL:url completion:^(double seconds,NSError *error) {
+            if(error) {
+                self.projectStatus.stringValue=[NSString stringWithFormat:@"Could not add %@: %@",url.lastPathComponent,error.localizedDescription];
+            } else {
+                [self insertURLToTimeline:url duration:seconds atIndex:index++];
+            }
+            insertNext(offset+1);
+        }];
+    };
+    insertNext(0);
 }
 - (void)normalizeMagneticStoryline {
     NSUInteger count=self.timelineItems.count;
@@ -705,9 +741,36 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 
 - (void)playMediaURL:(NSURL *)url {
     self.previewURL=url;
-    self.player = [AVPlayer playerWithURL:url];
-    self.playerView.player = self.player;
+    if(self.observedPreviewItem) {
+        @try { [self.observedPreviewItem removeObserver:self forKeyPath:@"status" context:(__bridge void *)self]; }
+        @catch(NSException *exception) { (void)exception; }
+        self.observedPreviewItem=nil;
+    }
+    AVURLAsset *asset=[AVURLAsset URLAssetWithURL:url options:nil];
+    AVPlayerItem *item=[AVPlayerItem playerItemWithAsset:asset];
+    self.observedPreviewItem=item;
+    [item addObserver:self forKeyPath:@"status" options:(NSKeyValueObservingOptionInitial|NSKeyValueObservingOptionNew) context:(__bridge void *)self];
+    self.projectStatus.stringValue=[NSString stringWithFormat:@"Loading preview: %@",url.lastPathComponent];
+    self.player=[AVPlayer playerWithPlayerItem:item];
+    self.playerView.player=self.player;
     [self.player play];
+}
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary<NSKeyValueChangeKey,id> *)change context:(void *)context {
+    if(context==(__bridge void *)self && [keyPath isEqualToString:@"status"] && [object isKindOfClass:[AVPlayerItem class]]) {
+        AVPlayerItem *item=(AVPlayerItem *)object;
+        AVPlayerItemStatus status=item.status;
+        NSError *error=item.error;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if(item!=self.observedPreviewItem) return;
+            if(status==AVPlayerItemStatusReadyToPlay) {
+                self.projectStatus.stringValue=[NSString stringWithFormat:@"Playing preview: %@",self.previewURL.lastPathComponent];
+            } else if(status==AVPlayerItemStatusFailed) {
+                self.projectStatus.stringValue=[NSString stringWithFormat:@"Could not play %@: %@",self.previewURL.lastPathComponent,error.localizedDescription ?: @"AVPlayer reported an unknown playback error."];
+            }
+        });
+        return;
+    }
+    [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
 }
 
 - (void)addSelectedToTimeline:(id)sender {
@@ -906,6 +969,19 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     dispatch_group_t group=dispatch_group_create();
     for(AVURLAsset *asset in assets){dispatch_group_enter(group);[asset loadValuesAsynchronouslyForKeys:@[@"tracks",@"duration"] completionHandler:^{dispatch_group_leave(group);}];}
     dispatch_group_notify(group,dispatch_get_main_queue(),^{
+        for(AVURLAsset *asset in assets) {
+            NSError *loadError=nil;
+            AVKeyValueStatus tracksStatus=[asset statusOfValueForKey:@"tracks" error:&loadError];
+            if(tracksStatus!=AVKeyValueStatusLoaded) {
+                self.projectStatus.stringValue=[NSString stringWithFormat:@"Could not read timeline media %@: %@",asset.URL.lastPathComponent,loadError.localizedDescription ?: @"AVFoundation did not load its tracks."];
+                return;
+            }
+            AVKeyValueStatus durationStatus=[asset statusOfValueForKey:@"duration" error:&loadError];
+            if(durationStatus!=AVKeyValueStatusLoaded) {
+                self.projectStatus.stringValue=[NSString stringWithFormat:@"Could not read timeline media %@: %@",asset.URL.lastPathComponent,loadError.localizedDescription ?: @"AVFoundation did not load its duration."];
+                return;
+            }
+        }
         AVMutableComposition *composition=[AVMutableComposition composition];
         AVMutableCompositionTrack *video=[composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
         AVMutableCompositionTrack *audio=[composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
