@@ -1255,7 +1255,7 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     NSNumber *identifier=self.selectedTimelineClipID;
     NSUInteger index=identifier ? [self.clipIdentifiers indexOfObject:identifier] : NSNotFound;
     if(index==NSNotFound) { self.projectStatus.stringValue=@"Select a video clip before detaching its audio."; NSBeep(); return; }
-    if(self.clipTrackIndices[index].integerValue==1) {
+    if(NFXIsAudioTrack(self.clipTrackIndices[index].integerValue)) {
         uint64_t linked=self.clipLinkedIdentifiers[index].unsignedLongLongValue;
         if(linked==0) {
             self.clipTrackIndices[index]=@0;
@@ -1914,7 +1914,7 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
             CMTime timelineStart=CMTimeMakeWithSeconds(starts[i].doubleValue/self.timelinePixelsPerSecond,600);
             NSError *error=nil;
             NSInteger route=i<trackIndices.count ? trackIndices[i].integerValue : 0;
-            if(route==0 && v){
+            if(!NFXIsAudioTrack(route) && v){
                 if(!hasVideo && v.naturalSize.width>0 && v.naturalSize.height>0){render=CGSizeMake(fabs(v.naturalSize.width),fabs(v.naturalSize.height));hasVideo=YES;}
                 [video insertTimeRange:CMTimeRangeMake(sourceStart,sourceDuration) ofTrack:v atTime:timelineStart error:&error];
                 if(error) NSLog(@"Video insert failed for %@: %@",sources[i],error);
@@ -2010,7 +2010,7 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
             CMTimeRange range=CMTimeRangeMake(CMTimeMakeWithSeconds(sourceIn,600),CMTimeMakeWithSeconds(sourceDuration,600));
             CMTime at=CMTimeMakeWithSeconds(starts[i].doubleValue/scale,600);
             NSInteger route=i<trackIndices.count ? trackIndices[i].integerValue : 0;
-            if(route==0 && v) {
+            if(!NFXIsAudioTrack(route) && v) {
                 if(!hasVideo && v.naturalSize.width>0 && v.naturalSize.height>0) { render=CGSizeMake(fabs(v.naturalSize.width),fabs(v.naturalSize.height)); hasVideo=YES; }
                 if(![video insertTimeRange:range ofTrack:v atTime:at error:&insertError]) break;
             }
