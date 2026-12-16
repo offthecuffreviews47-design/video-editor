@@ -3,6 +3,8 @@
 #import <AVKit/AVKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <math.h>
+#import <CommonCrypto/CommonDigest.h>
+#import <string.h>
 
 @interface NFXDropView : NSView
 @property(nonatomic,copy) void (^dropHandler)(NSArray<NSURL *> *);
@@ -70,6 +72,11 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic,copy) void (^onChange)(CGFloat,CGFloat,CGFloat,NSInteger);
 @property(nonatomic,copy) void (^onFinish)(void);
 @property(nonatomic,copy) NSString *displayTitle;
+@property(nonatomic,strong) NSURL *thumbnailURL;
+@property(nonatomic) double thumbnailSourceIn;
+@property(nonatomic) double thumbnailDuration;
+@property(nonatomic,strong) NSMutableArray *thumbnailImages;
+@property(nonatomic,copy) NSString *thumbnailRequestID;
 @property(nonatomic) CGFloat downX,initialX,initialWidth;
 @property(nonatomic) BOOL trim;
 @property(nonatomic) NSInteger trimEdge;
@@ -89,15 +96,128 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     if (urls.count && self.dropHandler) { void (^handler)(NSArray<NSURL *> *) = self.dropHandler; dispatch_async(dispatch_get_main_queue(), ^{ handler(urls); }); }
     return urls.count > 0;
 }
+- (void)setThumbnailURL:(NSURL *)url sourceIn:(double)sourceIn duration:(double)duration {
+    self.thumbnailURL=url;
+    self.thumbnailSourceIn=MAX(0,sourceIn);
+    self.thumbnailDuration=MAX(0.05,duration);
+    self.thumbnailRequestID=NSUUID.UUID.UUIDString;
+    NSString *requestID=self.thumbnailRequestID;
+    self.thumbnailImages=[NSMutableArray array];
+    [self setNeedsDisplay:YES];
+    if(!url || !isfinite(duration) || duration<=0) return;
+
+    NSUInteger count=(NSUInteger)floor(self.bounds.size.width/58.0);
+    count=MIN(16,MAX(1,count));
+    NSFileManager *fm=[NSFileManager defaultManager];
+    NSURL *cacheRoot=[[[fm URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask] firstObject]
+                      URLByAppendingPathComponent:@"NOCTURNEVideo/TimelineThumbnails" isDirectory:YES];
+    [fm createDirectoryAtURL:cacheRoot withIntermediateDirectories:YES attributes:nil error:nil];
+    NSDictionary *attributes=[fm attributesOfItemAtPath:url.path error:nil];
+    NSString *identity=[NSString stringWithFormat:@"%@|%.4f|%.4f|%@|%@",
+                        url.absoluteString,self.thumbnailSourceIn,self.thumbnailDuration,
+                        attributes[NSFileSize] ?: @0,attributes[NSFileModificationDate] ?: @0];
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(identity.UTF8String,(CC_LONG)strlen(identity.UTF8String),digest);
+    NSMutableString *key=[NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH*2];
+    for(NSUInteger i=0;i<CC_SHA256_DIGEST_LENGTH;i++) [key appendFormat:@"%02x",digest[i]];
+
+    NSMutableArray<NSString *> *cachePaths=[NSMutableArray arrayWithCapacity:count];
+    NSMutableArray *cachedImages=[NSMutableArray arrayWithCapacity:count];
+    BOOL cacheComplete=YES;
+    for(NSUInteger i=0;i<count;i++) {
+        NSString *path=[[cacheRoot URLByAppendingPathComponent:[NSString stringWithFormat:@"%@-%lu.png",key,(unsigned long)i]] path];
+        [cachePaths addObject:path];
+        NSImage *image=[NSImage imageWithContentsOfFile:path];
+        if(image) [cachedImages addObject:image];
+        else { cacheComplete=NO; [cachedImages addObject:[NSNull null]]; }
+    }
+    if(cacheComplete) {
+        if([self.thumbnailRequestID isEqualToString:requestID]) {
+            self.thumbnailImages=cachedImages;
+            [self setNeedsDisplay:YES];
+        }
+        return;
+    }
+
+    AVURLAsset *asset=[AVURLAsset URLAssetWithURL:url options:nil];
+    AVAssetImageGenerator *generator=[[AVAssetImageGenerator alloc] initWithAsset:asset];
+    generator.appliesPreferredTrackTransform=YES;
+    generator.maximumSize=CGSizeMake(144,81);
+    generator.requestedTimeToleranceBefore=CMTimeMake(1,2);
+    generator.requestedTimeToleranceAfter=CMTimeMake(1,2);
+    NSMutableArray<NSValue *> *times=[NSMutableArray arrayWithCapacity:count];
+    NSMutableDictionary<NSNumber *,NSNumber *> *indices=[NSMutableDictionary dictionaryWithCapacity:count];
+    for(NSUInteger i=0;i<count;i++) {
+        double fraction=count==1 ? 0.5 : ((double)i+0.5)/(double)count;
+        CMTime time=CMTimeMakeWithSeconds(self.thumbnailSourceIn+self.thumbnailDuration*fraction,600);
+        [times addObject:[NSValue valueWithCMTime:time]];
+        indices[@(time.value)]=@(i);
+    }
+    __weak typeof(self) weakSelf=self;
+    [generator generateCGImagesAsynchronouslyForTimes:times completionHandler:
+     ^(CMTime requestedTime,CGImageRef image,CMTime actualTime,AVAssetImageGeneratorResult result,NSError *error) {
+        (void)actualTime; (void)error;
+        if(result!=AVAssetImageGeneratorSucceeded || !image) return;
+        NSNumber *indexNumber=indices[@(requestedTime.value)];
+        if(!indexNumber) return;
+        NSUInteger index=indexNumber.unsignedIntegerValue;
+        NSImage *thumbnail=[[NSImage alloc] initWithCGImage:image size:NSZeroSize];
+        NSData *tiff=[thumbnail TIFFRepresentation];
+        NSBitmapImageRep *bitmap=tiff ? [NSBitmapImageRep imageRepWithData:tiff] : nil;
+        NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        if(png) [png writeToFile:cachePaths[index] atomically:YES];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NFXClipView *strongSelf=weakSelf;
+            if(!strongSelf || ![strongSelf.thumbnailRequestID isEqualToString:requestID]) return;
+            while(strongSelf.thumbnailImages.count<count) [strongSelf.thumbnailImages addObject:[NSNull null]];
+            strongSelf.thumbnailImages[index]=thumbnail;
+            [strongSelf setNeedsDisplay:YES];
+        });
+     }];
+}
+
 - (void)drawRect:(NSRect)r {
     (void)r;
-    [[NSColor colorWithCalibratedRed:.30 green:.23 blue:.45 alpha:1] setFill];
-    [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:4 yRadius:4] fill];
-    NSDictionary *attrs = @{NSFontAttributeName:[NSFont systemFontOfSize:10 weight:NSFontWeightMedium],
-                            NSForegroundColorAttributeName:[NSColor whiteColor]};
-    NSString *title = self.displayTitle ?: @"Video";
-    [title drawInRect:NSMakeRect(7, 4, MAX(0, self.bounds.size.width-14), self.bounds.size.height-8)
-       withAttributes:attrs];
+    NSRect bounds=self.bounds;
+    [[NSColor colorWithCalibratedWhite:0.075 alpha:1] setFill];
+    NSRectFill(bounds);
+    NSArray *images=self.thumbnailImages ?: @[];
+    if(images.count) {
+        [NSGraphicsContext saveGraphicsState];
+        [[NSBezierPath bezierPathWithRect:bounds] addClip];
+        CGFloat tileWidth=bounds.size.width/(CGFloat)images.count;
+        for(NSUInteger i=0;i<images.count;i++) {
+            id item=images[i];
+            if(item==[NSNull null] || ![item isKindOfClass:[NSImage class]]) continue;
+            NSImage *image=item;
+            NSSize imageSize=image.size;
+            CGFloat targetAspect=tileWidth/MAX(1.0,bounds.size.height);
+            CGFloat sourceAspect=imageSize.width/MAX(1.0,imageSize.height);
+            NSRect source=NSMakeRect(0,0,imageSize.width,imageSize.height);
+            if(sourceAspect>targetAspect) {
+                CGFloat cropWidth=imageSize.height*targetAspect;
+                source.origin.x=(imageSize.width-cropWidth)*0.5;
+                source.size.width=cropWidth;
+            } else {
+                CGFloat cropHeight=imageSize.width/targetAspect;
+                source.origin.y=(imageSize.height-cropHeight)*0.5;
+                source.size.height=cropHeight;
+            }
+            [image drawInRect:NSMakeRect(i*tileWidth,0,tileWidth,bounds.size.height)
+                     fromRect:source operation:NSCompositingOperationSourceOver fraction:1.0
+               respectFlipped:YES hints:nil];
+        }
+        [NSGraphicsContext restoreGraphicsState];
+    } else {
+        [[NSColor colorWithCalibratedRed:.22 green:.17 blue:.34 alpha:1] setFill];
+        NSRectFill(bounds);
+    }
+    [[NSColor colorWithCalibratedWhite:0 alpha:0.68] setFill];
+    NSRectFill(NSMakeRect(0,0,bounds.size.width,15));
+    NSDictionary *attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:9 weight:NSFontWeightSemibold],
+                          NSForegroundColorAttributeName:[NSColor whiteColor]};
+    NSString *title=self.displayTitle ?: @"Video";
+    [title drawInRect:NSMakeRect(6,2,MAX(0,bounds.size.width-12),12) withAttributes:attrs];
 }
 - (NSView *)hitTest:(NSPoint)p { NSPoint local=[self convertPoint:p fromView:self.superview]; return NSPointInRect(local,self.bounds) ? self : nil; }
 - (void)mouseDown:(NSEvent *)e {
@@ -177,8 +297,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         [weakSelf addMediaURLs:urls];
         for (NSURL *url in urls) [weakSelf appendURLToTimeline:url];
     };
-    self.rootView.wantsLayer = YES;
-    self.rootView.layer.backgroundColor = EditorColor(0.055, 0.058, 0.068).CGColor;
+    self.rootView.wantsLayer = YES;    self.rootView.layer.backgroundColor = EditorColor(0.055, 0.058, 0.068).CGColor;
     self.rootView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     self.window.contentView = self.rootView;
     [self buildMenu];
@@ -357,8 +476,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [self.timelineItems insertObject:url atIndex:index];
     [self.clipWidths insertObject:@(width) atIndex:index];
     [self.clipOffsets insertObject:@(start) atIndex:index];
-    [self.clipSourceIns insertObject:@0 atIndex:index];
-    [self.clipSourceDurations insertObject:@(seconds) atIndex:index];
+    [self.clipSourceIns insertObject:@0 atIndex:index];    [self.clipSourceDurations insertObject:@(seconds) atIndex:index];
     self.selectedMediaURL=url;
     [self normalizeMagneticStoryline];
     self.projectStatus.stringValue=[NSString stringWithFormat:@"Added %@ to primary storyline",url.lastPathComponent];
@@ -517,11 +635,11 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         storylineEnd=MAX(storylineEnd,self.clipOffsets[i].doubleValue+self.clipWidths[i].doubleValue);
     CGFloat visibleWidth=MAX(self.rootView.bounds.size.width-42,760);
     CGFloat contentWidth=MAX(visibleWidth,storylineEnd+180);
-    CGFloat contentHeight=48;
+    CGFloat contentHeight=64;
     NSTextField *label=[self text:@"PRIMARY STORYLINE" size:9 color:EditorColor(0.72,0.74,0.82)];
     label.frame=NSMakeRect(4,15,116,18);
     [self.clipList addSubview:label];
-    NFXDropView *lane=[[NFXDropView alloc] initWithFrame:NSMakeRect(124,9,contentWidth-132,30)];
+    NFXDropView *lane=[[NFXDropView alloc] initWithFrame:NSMakeRect(124,5,contentWidth-132,56)];
     lane.wantsLayer=YES;
     lane.layer.backgroundColor=EditorColor(0.105,0.11,0.13).CGColor;
     lane.layer.cornerRadius=3;
@@ -532,13 +650,12 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [self.clipList addSubview:lane];
     for(NSInteger i=0;i<(NSInteger)self.timelineItems.count;i++) {
         NSURL *url=self.timelineItems[i];
-        NFXClipView *clip=[[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue,3,self.clipWidths[i].doubleValue,23)];
+        NFXClipView *clip=[[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue,3,self.clipWidths[i].doubleValue,50)];
         __weak NFXClipView *weakClip=clip;
         clip.onSelect=^{ weakSelf.selectedClip=[@{@"url":url,@"index":@(i)} mutableCopy]; weakSelf.projectStatus.stringValue=[NSString stringWithFormat:@"Selected clip: %@",url.lastPathComponent]; };
         clip.dropHandler=^(NSArray<NSURL *> *urls) {
             NSUInteger insertionIndex=MIN((NSUInteger)i+1,weakSelf.timelineItems.count);
-            for(NSURL *droppedURL in urls) {
-                AVURLAsset *asset=[AVURLAsset URLAssetWithURL:droppedURL options:nil];
+            for(NSURL *droppedURL in urls) {                AVURLAsset *asset=[AVURLAsset URLAssetWithURL:droppedURL options:nil];
                 double seconds=CMTimeGetSeconds(asset.duration);
                 if(!isfinite(seconds)||seconds<=0) seconds=4.0;
                 [weakSelf addMediaURLs:@[droppedURL]];
@@ -567,6 +684,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         clip.wantsLayer=YES;
         clip.layer.cornerRadius=3;
         clip.displayTitle=url.lastPathComponent;
+        [clip setThumbnailURL:url sourceIn:self.clipSourceIns[i].doubleValue duration:self.clipSourceDurations[i].doubleValue];
         [lane addSubview:clip];
     }
     self.clipList.frame=NSMakeRect(0,0,contentWidth,contentHeight);
