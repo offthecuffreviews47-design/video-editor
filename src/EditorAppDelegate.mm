@@ -804,9 +804,13 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     lane.wantsLayer=YES;
     lane.layer.backgroundColor=EditorColor(0.105,0.11,0.13).CGColor;
     lane.layer.cornerRadius=3;
+    __weak NFXDropView *weakLane=lane;
     lane.dropLocationHandler=^(NSArray<NSURL *> *urls, NSPoint lanePoint) {
-        NSPoint documentPoint=[lane convertPoint:lanePoint toView:weakSelf.clipList];
-        [weakSelf insertDroppedURLs:urls atPoint:documentPoint];
+        NFXDropView *activeLane=weakLane;
+        EditorAppDelegate *editor=weakSelf;
+        if(!activeLane || !editor) return;
+        NSPoint documentPoint=[activeLane convertPoint:lanePoint toView:editor.clipList];
+        [editor insertDroppedURLs:urls atPoint:documentPoint];
     };
     lane.timelineZoomHandler=^(CGFloat magnification,NSPoint point) { [weakSelf zoomTimelineByFactor:exp(magnification)]; };
     lane.timelineScrubHandler=^(CGFloat laneX) { [weakSelf seekTimelineToX:laneX]; };
