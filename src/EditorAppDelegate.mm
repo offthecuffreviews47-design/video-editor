@@ -740,14 +740,22 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.clipSourceDurations=durations;
     self.clipWidths=[NSMutableArray arrayWithCapacity:durations.count];
     self.clipOffsets=[NSMutableArray arrayWithCapacity:durations.count];
-    for(NSNumber *duration in durations) {
-        [self.clipWidths addObject:@(MAX(48.0,duration.doubleValue*self.timelinePixelsPerSecond))];
+    self.clipIdentifiers=[NSMutableArray arrayWithCapacity:durations.count];
+    for(NSUInteger i=0;i<durations.count;i++) {
+        NSNumber *duration=durations[i];
+        [self.clipWidths addObject:@(MAX(12.0,duration.doubleValue*self.timelinePixelsPerSecond))];
         [self.clipOffsets addObject:@0];
+        [self.clipIdentifiers addObject:@(i+1)];
     }
     NSString *fps=[parsed[@"sequenceFrameRate"] isKindOfClass:[NSString class]] ? parsed[@"sequenceFrameRate"] : @"30";
     if([self.frameRatePopup itemTitles].count && [[self.frameRatePopup itemTitles] containsObject:fps])
         [self.frameRatePopup selectItemWithTitle:fps];
     [self changeFrameRate:nil];
+    if(![self commitTimelineArraysToEngine]) {
+        self.projectStatus.stringValue=@"Could not open project: timeline model is invalid.";
+        return;
+    }
+    [self syncTimelineArraysFromEngine];
     self.selectedMediaURL=self.mediaItems.firstObject;
     self.selectedClip=nil;
     [self rebuildMediaLibrary];
@@ -857,17 +865,19 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     return _timelineEngine.replaceAll(std::move(clips));
 }
 - (void)insertURLToTimeline:(NSURL *)url duration:(double)seconds atIndex:(NSUInteger)index {
-    if(!url || !isfinite(seconds) || seconds<=0) return;
-    index=MIN(index,self.timelineItems.count);
-    CGFloat width=MAX(48.0,seconds*self.timelinePixelsPerSecond);
-    CGFloat start=4.0;
-    if(index>0) start=self.clipOffsets[index-1].doubleValue+self.clipWidths[index-1].doubleValue;
-    [self.timelineItems insertObject:url atIndex:index];
-    [self.clipWidths insertObject:@(width) atIndex:index];
-    [self.clipOffsets insertObject:@(start) atIndex:index];
-    [self.clipSourceIns insertObject:@0 atIndex:index];
-    [self.clipSourceDurations insertObject:@(seconds) atIndex:index];
+    if(!url.isFileURL || !isfinite(seconds) || seconds<=0) return;
+    index=MIN(index,_timelineEngine.clips().size());
+    double fps=_timelineEngine.frameRate().value();
+    int64_t durationFrames=MAX((int64_t)1,(int64_t)llround(seconds*fps));
+    int64_t start=index<_timelineEngine.clips().size() ? _timelineEngine.clips()[index].timelineStart : -1;
+    uint64_t identifier=_timelineEngine.insert(std::string(url.absoluteString.UTF8String ?: ""),durationFrames,start);
+    if(identifier==0) {
+        self.projectStatus.stringValue=[NSString stringWithFormat:@"Could not add %@ to the timeline.",url.lastPathComponent];
+        return;
+    }
     self.selectedMediaURL=url;
+    [self syncTimelineArraysFromEngine];
+    self.selectedClip=[@{@"url":url,@"id":@(identifier),@"index":@([self.clipIdentifiers indexOfObject:@(identifier)])} mutableCopy];
     [self normalizeMagneticStoryline];
     self.projectStatus.stringValue=[NSString stringWithFormat:@"Added %@ to primary storyline",url.lastPathComponent];
 }
@@ -901,58 +911,60 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     }];
 }
 - (void)normalizeMagneticStoryline {
-    NSUInteger count=self.timelineItems.count;
-    if(count==0) { [self rebuildTimeline]; return; }
-    CGFloat cursor=4.0;
-    for(NSUInteger i=0;i<count;i++) {
-        CGFloat width=MAX(12.0,self.clipWidths[i].doubleValue);
-        self.clipWidths[i]=@(width);
-        self.clipOffsets[i]=@(cursor);
-        cursor+=width;
-    }
+    [self syncTimelineArraysFromEngine];
     if(self.selectedClip) {
-        NSURL *selectedURL=self.selectedClip[@"url"];
-        NSUInteger index=[self.timelineItems indexOfObject:selectedURL];
-        if(index!=NSNotFound) self.selectedClip=[@{@"url":selectedURL,@"index":@(index)} mutableCopy];
+        NSNumber *identifier=self.selectedClip[@"id"];
+        NSUInteger index=[self.clipIdentifiers indexOfObject:identifier];
+        if(index!=NSNotFound) self.selectedClip=[@{@"url":self.timelineItems[index],@"id":identifier,@"index":@(index)} mutableCopy];
     }
     [self rebuildTimeline];
 }
 - (void)splitSelectedClip:(id)sender {
     (void)sender;
-    if(!self.selectedClip){ NSBeep(); return; }
-    NSUInteger i=[self.selectedClip[@"index"] unsignedIntegerValue];
-    if(i>=self.timelineItems.count) return;
-    CGFloat oldWidth=self.clipWidths[i].doubleValue;
-    if(oldWidth<24){ NSBeep(); return; }
-    double oldDuration=self.clipSourceDurations[i].doubleValue;
-    double clipStart=self.clipOffsets[i].doubleValue;
-    double cutX=self.playheadX;
-    if(cutX<=clipStart+1 || cutX>=clipStart+oldWidth-1) { self.projectStatus.stringValue=@"Move the playhead inside the selected clip to split it."; NSBeep(); return; }
-    CGFloat leftWidth=cutX-clipStart, rightWidth=oldWidth-leftWidth;
-    double leftDuration=oldDuration*(leftWidth/oldWidth);
-    NSURL *url=self.timelineItems[i];
-    self.clipWidths[i]=@(leftWidth);
-    self.clipSourceDurations[i]=@(leftDuration);
-    [self.timelineItems insertObject:url atIndex:i+1];
-    [self.clipWidths insertObject:@(rightWidth) atIndex:i+1];
-    [self.clipOffsets insertObject:@(self.clipOffsets[i].doubleValue+leftWidth) atIndex:i+1];
-    [self.clipSourceIns insertObject:@(self.clipSourceIns[i].doubleValue+leftDuration) atIndex:i+1];
-    [self.clipSourceDurations insertObject:@(oldDuration-leftDuration) atIndex:i+1];
-    self.selectedClip=[@{@"url":url,@"index":@(i+1)} mutableCopy];
+    NSNumber *identifier=self.selectedClip[@"id"];
+    if(!identifier) { NSBeep(); return; }
+    NSUInteger index=[self.clipIdentifiers indexOfObject:identifier];
+    if(index==NSNotFound) return;
+    NSURL *url=self.timelineItems[index];
+    double fps=_timelineEngine.frameRate().value();
+    int64_t cutFrame=(int64_t)llround(MAX(0.0,(self.playheadX-4.0)/self.timelinePixelsPerSecond)*fps);
+    if(!_timelineEngine.split(identifier.unsignedLongLongValue,cutFrame)) {
+        self.projectStatus.stringValue=@"Move the playhead inside the selected clip to split it.";
+        NSBeep();
+        return;
+    }
+    [self syncTimelineArraysFromEngine];
+    NSUInteger rightIndex=NSNotFound;
+    for(NSUInteger i=0;i<_timelineEngine.clips().size();i++) {
+        const nocturne::Clip& clip=_timelineEngine.clips()[i];
+        if(clip.id!=identifier.unsignedLongLongValue && clip.timelineStart==cutFrame &&
+           [self.clipIdentifiers[i] unsignedLongLongValue]==clip.id) { rightIndex=i; break; }
+    }
+    if(rightIndex!=NSNotFound)
+        self.selectedClip=[@{@"url":url,@"id":self.clipIdentifiers[rightIndex],@"index":@(rightIndex)} mutableCopy];
     [self normalizeMagneticStoryline];
     self.projectStatus.stringValue=[NSString stringWithFormat:@"Split %@ at playhead",url.lastPathComponent];
 }
 - (void)deleteSelectedClip:(id)sender {
     (void)sender;
-    if(!self.selectedClip) return;    NSUInteger idx=[self.selectedClip[@"index"] unsignedIntegerValue];
-    if(idx>=self.timelineItems.count) return;
-    [self.timelineItems removeObjectAtIndex:idx];
-    [self.clipWidths removeObjectAtIndex:idx];
-    [self.clipOffsets removeObjectAtIndex:idx];
-    [self.clipSourceIns removeObjectAtIndex:idx];
-    [self.clipSourceDurations removeObjectAtIndex:idx];
+    NSNumber *identifier=self.selectedClip[@"id"];
+    if(!identifier || !_timelineEngine.rippleDelete(identifier.unsignedLongLongValue)) { NSBeep(); return; }
     self.selectedClip=nil;
     [self normalizeMagneticStoryline];
+}
+- (void)undoTimelineEdit:(id)sender {
+    (void)sender;
+    if(!_timelineEngine.undo()) { NSBeep(); return; }
+    self.selectedClip=nil;
+    [self normalizeMagneticStoryline];
+    self.projectStatus.stringValue=@"Timeline edit undone";
+}
+- (void)redoTimelineEdit:(id)sender {
+    (void)sender;
+    if(!_timelineEngine.redo()) { NSBeep(); return; }
+    self.selectedClip=nil;
+    [self normalizeMagneticStoryline];
+    self.projectStatus.stringValue=@"Timeline edit redone";
 }
 
 - (void)changeFrameRate:(id)sender {
@@ -961,6 +973,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.projectFrameRate = (NSInteger)llround(value.doubleValue);
     if ([value isEqualToString:@"23.976"]) self.projectFrameRate = 24;
     if ([value isEqualToString:@"29.97"]) self.projectFrameRate = 30;
+    _timelineEngine.setFrameRate(NFXFrameRate(value));
     for (NSView *view in [self.timeline.subviews copy]) {
         if ([view isKindOfClass:[NSTextField class]] && view.tag == 901) {
             ((NSTextField *)view).stringValue = [NSString stringWithFormat:@"Sequence: %@ fps  •  Source clips retain their original frame rates", value];
