@@ -1181,6 +1181,50 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             for(NSView *view in [activeLane.subviews copy]) if([view isKindOfClass:[NFXClipView class]]) { NFXClipView *clipView=(NFXClipView *)view; clipView.selected=(clipView==weakClip); [clipView setNeedsDisplay:YES]; }
         };
         clip.onChange=^(CGFloat x,CGFloat width,CGFloat dx,NSInteger edge) {
+            CGFloat threshold=8.0;
+            CGFloat bestDistance=threshold;
+            CGFloat snapAdjustment=0;
+            BOOL didSnap=NO;
+            CGFloat movingInitialX=weakClip.initialX;
+            CGFloat currentRight=x+width;
+            for(NSUInteger other=0;other<weakSelf.clipOffsets.count;other++) {
+                if(other==i) continue;
+                CGFloat targets[2]={
+                    weakSelf.clipOffsets[other].doubleValue,
+                    weakSelf.clipOffsets[other].doubleValue+weakSelf.clipWidths[other].doubleValue
+                };
+                for(NSUInteger targetIndex=0;targetIndex<2;targetIndex++) {
+                    CGFloat target=targets[targetIndex];
+                    CGFloat adjustment=0;
+                    if(edge<0) adjustment=target-x;
+                    else if(edge>0) adjustment=target-currentRight;
+                    else {
+                        CGFloat leftAdjustment=target-x;
+                        CGFloat rightAdjustment=target-currentRight;
+                        adjustment=fabs(leftAdjustment)<=fabs(rightAdjustment) ? leftAdjustment : rightAdjustment;
+                    }
+                    CGFloat distance=fabs(adjustment);
+                    if(distance<bestDistance) { bestDistance=distance; snapAdjustment=adjustment; didSnap=YES; }
+                }
+            }
+            if(isfinite(weakSelf.playheadX)) {
+                CGFloat target=weakSelf.playheadX;
+                CGFloat adjustment=0;
+                if(edge<0) adjustment=target-x;
+                else if(edge>0) adjustment=target-currentRight;
+                else {
+                    CGFloat leftAdjustment=target-x;
+                    CGFloat rightAdjustment=target-currentRight;
+                    adjustment=fabs(leftAdjustment)<=fabs(rightAdjustment) ? leftAdjustment : rightAdjustment;
+                }
+                CGFloat distance=fabs(adjustment);
+                if(distance<bestDistance) { bestDistance=distance; snapAdjustment=adjustment; didSnap=YES; }
+            }
+            if(didSnap) {
+                if(edge>0) width=MAX(12.0,width+snapAdjustment);
+                else x=MAX(0.0,x+snapAdjustment);
+                dx=x-movingInitialX;
+            }
             if(edge<0) {
                 double delta=dx/weakSelf.timelinePixelsPerSecond;
                 double oldDuration=weakSelf.clipSourceDurations[i].doubleValue;
