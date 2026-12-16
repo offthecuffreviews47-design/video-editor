@@ -367,7 +367,13 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         NSBezierPath *selection=[NSBezierPath bezierPathWithRect:NSInsetRect(bounds,0.75,0.75)]; selection.lineWidth=2.0; [selection stroke];
     }
 }
-- (NSView *)hitTest:(NSPoint)p { return NSPointInRect(p,self.bounds) ? self : nil; }
+- (NSView *)hitTest:(NSPoint)p {
+    // NSView hitTest: receives a point in the superview's coordinate system.
+    // Convert to this clip's coordinates before checking its bounds; without
+    // this, later clips can claim clicks meant for earlier clips.
+    NSPoint localPoint=[self convertPoint:p fromView:self.superview];
+    return NSPointInRect(localPoint,self.bounds) ? self : nil;
+}
 - (void)mouseDown:(NSEvent *)e {
     if(self.onSelect)self.onSelect();
     self.didMove=NO;
