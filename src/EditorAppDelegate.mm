@@ -1491,40 +1491,45 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
         storylineEnd=MAX(storylineEnd,self.clipOffsets[i].doubleValue+self.clipWidths[i].doubleValue);
     CGFloat visibleWidth=MAX(self.rootView.bounds.size.width-42,760);
     CGFloat contentWidth=MAX(visibleWidth,storylineEnd+180);
-    CGFloat contentHeight=330;
-    NSTextField *label=[self text:@"PRIMARY VIDEO" size:9 color:EditorColor(0.72,0.74,0.82)];
-    label.frame=NSMakeRect(4,70,116,18);
-    NSTextField *audioLabel=[self text:@"AUDIO TRACK" size:9 color:EditorColor(0.72,0.74,0.82)];
-    audioLabel.frame=NSMakeRect(4,230,116,18);
-    [self.clipList addSubview:audioLabel];
-    [self.clipList addSubview:label];
-    NFXDropView *lane=[[NFXDropView alloc] initWithFrame:NSMakeRect(124,5,contentWidth-132,160)];
-    lane.wantsLayer=YES;
-    lane.layer.backgroundColor=EditorColor(0.105,0.11,0.13).CGColor;
-    lane.layer.cornerRadius=3;
-    __weak NFXDropView *weakLane=lane;
-    lane.dropLocationHandler=^(NSArray<NSURL *> *urls, NSPoint lanePoint) {
-        NFXDropView *activeLane=weakLane;
-        EditorAppDelegate *editor=weakSelf;
-        if(!activeLane || !editor) return;
-        NSPoint documentPoint=[activeLane convertPoint:lanePoint toView:editor.clipList];
-        [editor insertDroppedURLs:urls atPoint:documentPoint];
-    };
-    lane.timelineZoomHandler=^(CGFloat magnification,NSPoint point) { [weakSelf zoomTimelineByFactor:exp(magnification)]; };
-    lane.timelineScrubHandler=^(CGFloat laneX) { [weakSelf seekTimelineToX:laneX]; };
-    [self.clipList addSubview:lane];
-    NFXTimelineRulerView *ruler=[[NFXTimelineRulerView alloc] initWithFrame:NSMakeRect(0,140,contentWidth-132,20)];
-    ruler.pixelsPerSecond=self.timelinePixelsPerSecond;
-    ruler.onScrub=^(CGFloat x) { [weakSelf seekTimelineToX:x]; };
-    [lane addSubview:ruler];
-    NSView *audioLane=[[NSView alloc] initWithFrame:NSMakeRect(124,170,contentWidth-132,155)];
-    audioLane.wantsLayer=YES;
-    audioLane.layer.backgroundColor=EditorColor(0.09,0.105,0.115).CGColor;
-    audioLane.layer.cornerRadius=3;
-    audioLane.toolTip=@"Select a video clip, then choose Edit > Detach/Reattach Audio. The video stays in place and its audio appears here as a separate waveform clip.";
-    [self.clipList addSubview:audioLane];
+    NSInteger lastTrackIndex=MAX(NFXVideoTrackIndex(self.videoTrackCount-1),NFXAudioTrackIndex(self.audioTrackCount-1));
+    NSInteger rowCount=lastTrackIndex+1;
+    CGFloat contentHeight=MAX(170.0,10.0+rowCount*160.0);
+    NSMutableDictionary<NSNumber *,NSView *> *trackLanes=[NSMutableDictionary dictionary];
+    for(NSInteger trackIndex=0;trackIndex<=lastTrackIndex;trackIndex++) {
+        BOOL audioTrack=NFXIsAudioTrack(trackIndex);
+        NSInteger ordinal=audioTrack ? (trackIndex+1)/2 : trackIndex/2;
+        if((audioTrack && ordinal>=self.audioTrackCount) || (!audioTrack && ordinal>=self.videoTrackCount)) continue;
+        CGFloat rowY=5.0+trackIndex*160.0;
+        NSTextField *label=[self text:NFXTrackName(trackIndex) size:9 color:EditorColor(0.72,0.74,0.82)];
+        label.frame=NSMakeRect(4,rowY+64,116,18);
+        [self.clipList addSubview:label];
+        NFXDropView *row=[[NFXDropView alloc] initWithFrame:NSMakeRect(124,rowY,contentWidth-132,150)];
+        row.wantsLayer=YES;
+        row.layer.backgroundColor=audioTrack ? EditorColor(0.09,0.105,0.115).CGColor : EditorColor(0.105,0.11,0.13).CGColor;
+        row.layer.cornerRadius=3;
+        if(audioTrack) row.toolTip=@"Audio track — select clips and route audio tracks with the TRACK menu.";
+        [trackLanes setObject:row forKey:@(trackIndex)];
+        [self.clipList addSubview:row];
+        __weak NFXDropView *weakRow=row;
+        NSInteger destinationTrack=trackIndex;
+        row.dropLocationHandler=^(NSArray<NSURL *> *urls,NSPoint rowPoint) {
+            NFXDropView *activeRow=weakRow;
+            EditorAppDelegate *editor=weakSelf;
+            if(!activeRow || !editor) return;
+            NSPoint documentPoint=[activeRow convertPoint:rowPoint toView:editor.clipList];
+            [editor insertDroppedURLs:urls atPoint:documentPoint trackIndex:destinationTrack];
+        };
+        row.timelineZoomHandler=^(CGFloat magnification,NSPoint point) { (void)point; [weakSelf zoomTimelineByFactor:exp(magnification)]; };
+        row.timelineScrubHandler=^(CGFloat rowX) { [weakSelf seekTimelineToX:rowX]; };
+        if(trackIndex==0) {
+            NFXTimelineRulerView *ruler=[[NFXTimelineRulerView alloc] initWithFrame:NSMakeRect(0,130,contentWidth-132,20)];
+            ruler.pixelsPerSecond=self.timelinePixelsPerSecond;
+            ruler.onScrub=^(CGFloat x) { [weakSelf seekTimelineToX:x]; };
+            [row addSubview:ruler];
+        }
+    }
     for(NSInteger i=0;i<(NSInteger)self.timelineItems.count;i++) {
-        NSView *clipParent=(self.clipTrackIndices[i].integerValue==1) ? audioLane : lane;
+        NSView *clipParent=trackLanes[self.clipTrackIndices[i]] ?: trackLanes[@0];
         __weak NSView *weakClipLane=clipParent;
         NSURL *url=self.timelineItems[i];
         NFXClipView *clip=[[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue,3,self.clipWidths[i].doubleValue,132)];
@@ -1735,7 +1740,7 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
         };
         clip.wantsLayer=YES;
         clip.layer.cornerRadius=3;
-        BOOL audioOnly=(self.clipTrackIndices[i].integerValue==1);
+        BOOL audioOnly=NFXIsAudioTrack(self.clipTrackIndices[i].integerValue);
         clip.audioOnlyDisplay=audioOnly;
         clip.displayTitle=audioOnly ? [@"♪  " stringByAppendingString:url.lastPathComponent] : url.lastPathComponent;
         clip.toolTip=@"Drag the body to move • drag an edge to trim • Shift-drag the body to slip • Option-drag the body to slide • Option-drag the left edge to roll";
@@ -1746,13 +1751,13 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     }
     self.clipList.frame=NSMakeRect(0,0,contentWidth,contentHeight);
     if(!self.playheadView) {
-        self.playheadView=[[NFXPlayheadView alloc] initWithFrame:NSMakeRect(0,0,contentWidth-132,160)];
-        self.playheadView.onScrub=^(CGFloat x) { [weakSelf seekTimelineToX:x]; };
-    } else self.playheadView.frame=NSMakeRect(0,0,contentWidth-132,160);
+        self.playheadView=[[NFXPlayheadView alloc] initWithFrame:NSMakeRect(0,0,contentWidth,contentHeight)];
+        self.playheadView.onScrub=^(CGFloat x) { [weakSelf seekTimelineToX:x-124.0]; };
+    } else self.playheadView.frame=NSMakeRect(0,0,contentWidth,contentHeight);
     ((NFXDropView *)self.clipList).timelineZoomHandler=^(CGFloat magnification,NSPoint point) { [weakSelf zoomTimelineByFactor:exp(magnification)]; };
     ((NFXDropView *)self.clipList).timelineScrubHandler=nil;
-    self.playheadView.playheadX=self.playheadX;
-    [lane addSubview:self.playheadView positioned:NSWindowAbove relativeTo:nil];
+    self.playheadView.playheadX=124.0+self.playheadX;
+    [self.clipList addSubview:self.playheadView positioned:NSWindowAbove relativeTo:nil];
     ((NFXDropView *)self.clipList).dropLocationHandler=^(NSArray<NSURL *> *urls,NSPoint point) {
         [weakSelf insertDroppedURLs:urls atPoint:point];
     };
