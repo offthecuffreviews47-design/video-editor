@@ -2,6 +2,7 @@
 #include <cmath>
 #include <numeric>
 #include <utility>
+#include <unordered_set>
 
 namespace nocturne {
 
@@ -9,7 +10,17 @@ TimelineEngine::TimelineEngine(Rational rate) { setFrameRate(rate); }
 void TimelineEngine::setFrameRate(Rational rate) {
     if (rate.numerator <= 0 || rate.denominator <= 0) return;
     const auto divisor = std::gcd(rate.numerator, rate.denominator);
-    frameRate_ = {rate.numerator / divisor, rate.denominator / divisor};
+    const Rational normalized{rate.numerator / divisor, rate.denominator / divisor};
+    if (normalized.numerator == frameRate_.numerator && normalized.denominator == frameRate_.denominator) return;
+    const long double scale =
+        (static_cast<long double>(normalized.numerator) * frameRate_.denominator) /
+        (static_cast<long double>(normalized.denominator) * frameRate_.numerator);
+    for (auto& clip : clips_) {
+        clip.timelineStart = static_cast<int64_t>(std::llround(clip.timelineStart * scale));
+        clip.sourceIn = static_cast<int64_t>(std::llround(clip.sourceIn * scale));
+        clip.sourceOut = static_cast<int64_t>(std::llround(clip.sourceOut * scale));
+    }
+    frameRate_ = normalized;
 }
 void TimelineEngine::checkpoint() {
     undo_.push_back({clips_, nextId_});
@@ -30,9 +41,28 @@ uint64_t TimelineEngine::insert(std::string source, int64_t sourceDurationFrames
     checkpoint();
     const int64_t position = start < 0 ? duration() : std::max<int64_t>(0, start);
     const uint64_t id = nextId_++;
+    for (auto& clip : clips_) {
+        if (clip.timelineStart >= position) clip.timelineStart += sourceDurationFrames;
+    }
     clips_.push_back({id, std::move(source), position, 0, sourceDurationFrames, 1.0, true});
     sort();
     return id;
+}
+bool TimelineEngine::replaceAll(std::vector<Clip> clips) {
+    std::unordered_set<uint64_t> ids;
+    uint64_t nextId = 1;
+    for (const auto& clip : clips) {
+        if (clip.id == 0 || clip.source.empty() || clip.timelineStart < 0 ||
+            clip.sourceIn < 0 || clip.sourceOut <= clip.sourceIn ||
+            !std::isfinite(clip.playbackRate) || clip.playbackRate <= 0 ||
+            !ids.insert(clip.id).second) return false;
+        if (clip.id >= nextId) nextId = clip.id + 1;
+    }
+    checkpoint();
+    clips_ = std::move(clips);
+    nextId_ = nextId;
+    sort();
+    return true;
 }
 bool TimelineEngine::split(uint64_t id, int64_t frame) {
     Clip* clip = find(id);
