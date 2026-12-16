@@ -10,11 +10,13 @@
 @property(nonatomic,copy) void (^dropHandler)(NSArray<NSURL *> *);
 @property(nonatomic,copy) void (^dropLocationHandler)(NSArray<NSURL *> *, NSPoint);
 @property(nonatomic,copy) void (^timelineScrubHandler)(CGFloat);
+@property(nonatomic,copy) void (^timelineZoomHandler)(CGFloat,NSPoint);
 @end
 @implementation NFXDropView
 - (instancetype)initWithFrame:(NSRect)r { if ((self=[super initWithFrame:r])) [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]]; return self; }
 - (void)mouseDown:(NSEvent *)event { if(self.timelineScrubHandler) { NSPoint p=[self convertPoint:event.locationInWindow fromView:nil]; self.timelineScrubHandler(p.x); } }
 - (void)mouseDragged:(NSEvent *)event { if(self.timelineScrubHandler) { NSPoint p=[self convertPoint:event.locationInWindow fromView:nil]; self.timelineScrubHandler(p.x); } }
+- (void)magnifyWithEvent:(NSEvent *)event { if(self.timelineZoomHandler) { NSPoint p=[self convertPoint:event.locationInWindow fromView:nil]; self.timelineZoomHandler(event.magnification,p); } else [super magnifyWithEvent:event]; }
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)s { NSArray *u=[s.draggingPasteboard readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}]; return u.count ? NSDragOperationCopy : NSDragOperationNone; }
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)s { return [self draggingEntered:s]; }
 - (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)s { return [self draggingEntered:s] != NSDragOperationNone; }
@@ -54,6 +56,7 @@
     NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
     if(self.onScrub) self.onScrub(p.x);
 }
+- (void)magnifyWithEvent:(NSEvent *)e { if(self.onZoom) { NSPoint p=[self convertPoint:e.locationInWindow toView:self.superview]; self.onZoom(e.magnification,p); } else [super magnifyWithEvent:e]; }
 @end
 
 @interface NFXMediaDragView : NSView <NSDraggingSource>
@@ -108,6 +111,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic,copy) void (^dropHandler)(NSArray<NSURL *> *);
 @property(nonatomic,copy) void (^onSelect)(void);
 @property(nonatomic,copy) void (^onScrub)(CGFloat);
+@property(nonatomic,copy) void (^onZoom)(CGFloat,NSPoint);
 @property(nonatomic,copy) void (^onChange)(CGFloat,CGFloat,CGFloat,NSInteger);
 @property(nonatomic,copy) void (^onFinish)(void);
 @property(nonatomic,copy) NSString *displayTitle;
@@ -146,8 +150,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [self setNeedsDisplay:YES];
     if(!url || !isfinite(duration) || duration<=0) return;
 
-    NSUInteger count=(NSUInteger)floor(self.bounds.size.width/58.0);
-    count=MIN((NSUInteger)16,MAX((NSUInteger)1,count));
+    NSUInteger count=(NSUInteger)floor(self.bounds.size.width/104.0);
+    count=MIN((NSUInteger)32,MAX((NSUInteger)1,count));
     NSFileManager *fm=[NSFileManager defaultManager];
     NSURL *cacheRoot=[[[fm URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask] firstObject]
                       URLByAppendingPathComponent:@"NOCTURNEVideo/TimelineThumbnails" isDirectory:YES];
@@ -183,9 +187,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     AVAssetImageGenerator *generator=[[AVAssetImageGenerator alloc] initWithAsset:asset];
     self.thumbnailGenerator=generator;
     generator.appliesPreferredTrackTransform=YES;
-    generator.maximumSize=CGSizeMake(144,81);
-    generator.requestedTimeToleranceBefore=CMTimeMake(1,2);
-    generator.requestedTimeToleranceAfter=CMTimeMake(1,2);
+    generator.maximumSize=CGSizeMake(640,360);
+    generator.requestedTimeToleranceBefore=CMTimeMake(1,30);
+    generator.requestedTimeToleranceAfter=CMTimeMake(1,30);
     NSMutableArray<NSValue *> *times=[NSMutableArray arrayWithCapacity:count];
     NSMutableDictionary<NSNumber *,NSNumber *> *indices=[NSMutableDictionary dictionaryWithCapacity:count];
     for(NSUInteger i=0;i<count;i++) {
@@ -473,6 +477,12 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSButton *playSequenceButton = [NSButton buttonWithTitle:@"PLAY TIMELINE" target:self action:@selector(playSequence:)];
     playSequenceButton.frame = NSMakeRect(500, 216, 130, 28);
     [self.timeline addSubview:playSequenceButton];
+    NSButton *zoomOutButton=[NSButton buttonWithTitle:@"−" target:self action:@selector(zoomOutTimeline:)];
+    zoomOutButton.frame=NSMakeRect(646,216,30,28); [self.timeline addSubview:zoomOutButton];
+    NSButton *zoomInButton=[NSButton buttonWithTitle:@"+" target:self action:@selector(zoomInTimeline:)];
+    zoomInButton.frame=NSMakeRect(680,216,30,28); [self.timeline addSubview:zoomInButton];
+    NSTextField *zoomReadout=[self text:@"100%" size:10 color:EditorColor(0.65,0.68,0.76)];
+    zoomReadout.frame=NSMakeRect(716,222,54,16); zoomReadout.tag=902; [self.timeline addSubview:zoomReadout];
     NSTextField *fpsReadout = [self text:@"Sequence: 30 fps  •  Mixed source frame rates supported" size:10 color:EditorColor(0.53, 0.58, 0.66)];
     fpsReadout.frame = NSMakeRect(18, 194, 480, 16);
     fpsReadout.tag = 901;
@@ -686,11 +696,11 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         storylineEnd=MAX(storylineEnd,self.clipOffsets[i].doubleValue+self.clipWidths[i].doubleValue);
     CGFloat visibleWidth=MAX(self.rootView.bounds.size.width-42,760);
     CGFloat contentWidth=MAX(visibleWidth,storylineEnd+180);
-    CGFloat contentHeight=64;
+    CGFloat contentHeight=76;
     NSTextField *label=[self text:@"PRIMARY STORYLINE" size:9 color:EditorColor(0.72,0.74,0.82)];
     label.frame=NSMakeRect(4,15,116,18);
     [self.clipList addSubview:label];
-    NFXDropView *lane=[[NFXDropView alloc] initWithFrame:NSMakeRect(124,5,contentWidth-132,56)];
+    NFXDropView *lane=[[NFXDropView alloc] initWithFrame:NSMakeRect(124,5,contentWidth-132,66)];
     lane.wantsLayer=YES;
     lane.layer.backgroundColor=EditorColor(0.105,0.11,0.13).CGColor;
     lane.layer.cornerRadius=3;
@@ -698,6 +708,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         NSPoint documentPoint=[lane convertPoint:lanePoint toView:weakSelf.clipList];
         [weakSelf insertDroppedURLs:urls atPoint:documentPoint];
     };
+    lane.timelineZoomHandler=^(CGFloat magnification,NSPoint point) { [weakSelf zoomTimelineByFactor:exp(magnification)]; };
     lane.timelineScrubHandler=^(CGFloat laneX) {
         NSPoint p=[lane convertPoint:NSMakePoint(laneX,0) toView:weakSelf.clipList];
         [weakSelf seekTimelineToX:p.x];
@@ -705,9 +716,10 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [self.clipList addSubview:lane];
     for(NSInteger i=0;i<(NSInteger)self.timelineItems.count;i++) {
         NSURL *url=self.timelineItems[i];
-        NFXClipView *clip=[[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue,3,self.clipWidths[i].doubleValue,50)];
+        NFXClipView *clip=[[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue,3,self.clipWidths[i].doubleValue,60)];
         __weak NFXClipView *weakClip=clip;
         clip.onScrub=^(CGFloat x) { NSPoint p=[lane convertPoint:NSMakePoint(x,0) toView:weakSelf.clipList]; [weakSelf seekTimelineToX:p.x]; };
+        clip.onZoom=^(CGFloat magnification,NSPoint point) { [weakSelf zoomTimelineByFactor:exp(magnification)]; };
         clip.onSelect=^{ weakSelf.selectedClip=[@{@"url":url,@"index":@(i)} mutableCopy]; weakSelf.projectStatus.stringValue=[NSString stringWithFormat:@"Selected clip: %@",url.lastPathComponent]; };
         clip.dropHandler=^(NSArray<NSURL *> *urls) {
             NSUInteger insertionIndex=MIN((NSUInteger)i+1,weakSelf.timelineItems.count);
@@ -734,7 +746,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
                 width=duration*weakSelf.timelinePixelsPerSecond;
             }
             weakSelf.clipWidths[i]=@(width);
-            weakClip.frame=NSMakeRect(x,3,width,23);
+            weakClip.frame=NSMakeRect(x,3,width,60);
             if(edge!=1) weakSelf.clipOffsets[i]=@(x);
         };
         clip.onFinish=^{ weakSelf.selectedClip=[@{@"url":url,@"index":@(i)} mutableCopy]; [weakSelf normalizeMagneticStoryline]; };
@@ -749,11 +761,38 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         self.playheadView=[[NFXPlayheadView alloc] initWithFrame:NSMakeRect(0,0,contentWidth,contentHeight)];
         self.playheadView.onScrub=^(CGFloat x) { [weakSelf seekTimelineToX:x]; };
     } else self.playheadView.frame=NSMakeRect(0,0,contentWidth,contentHeight);
+    ((NFXDropView *)self.clipList).timelineZoomHandler=^(CGFloat magnification,NSPoint point) { [weakSelf zoomTimelineByFactor:exp(magnification)]; };
+    ((NFXDropView *)self.clipList).timelineScrubHandler=^(CGFloat x) { [weakSelf seekTimelineToX:x]; };
     self.playheadView.playheadX=self.playheadX;
     [self.clipList addSubview:self.playheadView positioned:NSWindowAbove relativeTo:nil];
     ((NFXDropView *)self.clipList).dropLocationHandler=^(NSArray<NSURL *> *urls,NSPoint point) {
         [weakSelf insertDroppedURLs:urls atPoint:point];
     };
+}
+
+
+- (void)zoomOutTimeline:(id)sender { (void)sender; [self zoomTimelineByFactor:0.8]; }
+- (void)zoomInTimeline:(id)sender { (void)sender; [self zoomTimelineByFactor:1.25]; }
+- (void)zoomTimelineByFactor:(CGFloat)factor {
+    if(!isfinite(factor) || factor<=0) return;
+    CGFloat oldScale=self.timelinePixelsPerSecond;
+    CGFloat newScale=MIN(240.0,MAX(12.0,oldScale*factor));
+    if(fabs(newScale-oldScale)<0.01) return;
+    CGFloat ratio=newScale/oldScale;
+    CGFloat oldScroll=self.timelineScrollView.contentView.bounds.origin.x;
+    self.timelinePixelsPerSecond=newScale;
+    for(NSUInteger i=0;i<self.timelineItems.count;i++) {
+        double duration=self.clipSourceDurations[i].doubleValue;
+        self.clipWidths[i]=@(MAX(12.0,duration*newScale));
+    }
+    [self normalizeMagneticStoryline];
+    self.playheadX*=ratio;
+    [self rebuildTimeline];
+    NSPoint origin=NSMakePoint(oldScroll*ratio,self.timelineScrollView.contentView.bounds.origin.y);
+    [self.timelineScrollView.contentView scrollToPoint:origin];
+    [self.timelineScrollView reflectScrolledClipView:self.timelineScrollView.contentView];
+    NSTextField *readout=(NSTextField *)[self.timeline viewWithTag:902];
+    readout.stringValue=[NSString stringWithFormat:@"%.0f%%",newScale/48.0*100.0];
 }
 
 - (void)seekTimelineToX:(CGFloat)x {
