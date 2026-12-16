@@ -642,6 +642,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSMenuItem *edit=[[NSMenuItem alloc] initWithTitle:@"Edit" action:nil keyEquivalent:@""]; NSMenu *em=[[NSMenu alloc] initWithTitle:@"Edit"];
     NSMenuItem *sp=[[NSMenuItem alloc] initWithTitle:@"Split Selected Clip" action:@selector(splitSelectedClip:) keyEquivalent:@"b"]; sp.keyEquivalentModifierMask=NSEventModifierFlagCommand; sp.target=self; [em addItem:sp];
     NSMenuItem *del=[[NSMenuItem alloc] initWithTitle:@"Delete Selected Clip" action:@selector(deleteSelectedClip:) keyEquivalent:@""]; del.target=self; [em addItem:del];
+    NSMenuItem *route=[[NSMenuItem alloc] initWithTitle:@"Move Selected Clip Between Video and Audio Tracks" action:@selector(toggleSelectedClipTrack:) keyEquivalent:@""]; route.target=self; [em addItem:route];
     NSMenuItem *undo=[[NSMenuItem alloc] initWithTitle:@"Undo Timeline Edit" action:@selector(undoTimelineEdit:) keyEquivalent:@"z"]; undo.keyEquivalentModifierMask=NSEventModifierFlagCommand; undo.target=self; [em addItem:undo];
     NSMenuItem *redo=[[NSMenuItem alloc] initWithTitle:@"Redo Timeline Edit" action:@selector(redoTimelineEdit:) keyEquivalent:@"Z"]; redo.keyEquivalentModifierMask=(NSEventModifierFlagCommand|NSEventModifierFlagShift); redo.target=self; [em addItem:redo];
     NSMenuItem *play=[[NSMenuItem alloc] initWithTitle:@"Play Timeline" action:@selector(playSequence:) keyEquivalent:@" "]; play.keyEquivalentModifierMask=NSEventModifierFlagCommand; play.target=self; [em addItem:play]; edit.submenu=em; [main addItem:edit]; NSApp.mainMenu=main;
@@ -954,6 +955,18 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     }
     [self rebuildTimeline];
 }
+- (void)toggleSelectedClipTrack:(id)sender {
+    (void)sender;
+    NSNumber *identifier=self.selectedTimelineClipID;
+    NSUInteger index=identifier ? [self.clipIdentifiers indexOfObject:identifier] : NSNotFound;
+    if(index==NSNotFound || index>=self.clipTrackIndices.count) { self.projectStatus.stringValue=@"Select a timeline clip to route it."; NSBeep(); return; }
+    NSInteger nextTrack=self.clipTrackIndices[index].integerValue==1 ? 0 : 1;
+    self.clipTrackIndices[index]=@(nextTrack);
+    if(![self commitTimelineArraysToEngine:NO]) { self.projectStatus.stringValue=@"Could not route the selected clip."; return; }
+    [self normalizeMagneticStoryline];
+    self.projectStatus.stringValue=nextTrack==1 ? @"Clip routed to the secondary audio track" : @"Clip returned to the primary video storyline";
+}
+
 - (void)splitSelectedClip:(id)sender {
     (void)sender;
     NSNumber *identifier=self.selectedTimelineClipID;
@@ -1390,9 +1403,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
                 NSMutableArray<NSNumber *> *order=[NSMutableArray array];
                 for(NSUInteger k=0;k<weakSelf.timelineItems.count;k++) [order addObject:@(k)];
                 [order sortUsingComparator:^NSComparisonResult(NSNumber *a,NSNumber *b) { return [weakSelf.clipOffsets[a.unsignedIntegerValue] compare:weakSelf.clipOffsets[b.unsignedIntegerValue]]; }];
-                NSMutableArray *items=[NSMutableArray array], *widths=[NSMutableArray array], *offsets=[NSMutableArray array], *ins=[NSMutableArray array], *durations=[NSMutableArray array], *identifiers=[NSMutableArray array]; NSUInteger newIndex=0;
-                for(NSUInteger k=0;k<order.count;k++) { NSUInteger old=order[k].unsignedIntegerValue; if(old==(NSUInteger)i) newIndex=k; [items addObject:weakSelf.timelineItems[old]]; [widths addObject:weakSelf.clipWidths[old]]; [offsets addObject:weakSelf.clipOffsets[old]]; [ins addObject:weakSelf.clipSourceIns[old]]; [durations addObject:weakSelf.clipSourceDurations[old]]; [identifiers addObject:weakSelf.clipIdentifiers[old]]; }
-                weakSelf.timelineItems=items; weakSelf.clipWidths=widths; weakSelf.clipOffsets=offsets; weakSelf.clipSourceIns=ins; weakSelf.clipSourceDurations=durations; weakSelf.clipIdentifiers=identifiers;
+                NSMutableArray *items=[NSMutableArray array], *widths=[NSMutableArray array], *offsets=[NSMutableArray array], *ins=[NSMutableArray array], *durations=[NSMutableArray array], *identifiers=[NSMutableArray array], *tracks=[NSMutableArray array]; NSUInteger newIndex=0;
+                for(NSUInteger k=0;k<order.count;k++) { NSUInteger old=order[k].unsignedIntegerValue; if(old==(NSUInteger)i) newIndex=k; [items addObject:weakSelf.timelineItems[old]]; [widths addObject:weakSelf.clipWidths[old]]; [offsets addObject:weakSelf.clipOffsets[old]]; [ins addObject:weakSelf.clipSourceIns[old]]; [durations addObject:weakSelf.clipSourceDurations[old]]; [identifiers addObject:weakSelf.clipIdentifiers[old]]; [tracks addObject:weakSelf.clipTrackIndices[old]]; }
+                weakSelf.timelineItems=items; weakSelf.clipWidths=widths; weakSelf.clipOffsets=offsets; weakSelf.clipSourceIns=ins; weakSelf.clipSourceDurations=durations; weakSelf.clipIdentifiers=identifiers; weakSelf.clipTrackIndices=tracks;
                 weakSelf.selectedTimelineClipID=clipIdentifier;
                 weakSelf.selectedClip=[@{@"url":url,@"id":clipIdentifier,@"index":@(newIndex)} mutableCopy];
                 if(![weakSelf commitTimelineArraysToEngine:NO]) {
