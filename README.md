@@ -19,17 +19,18 @@ A native macOS nonlinear video editor, built in working, testable milestones.
 - Source files remain at their original media frame rates; project frame rate is a separate sequence setting.
 - Persist detached audio links and track positions in project files; mix detached audio into sequence playback and movie export.
 - Relink missing project media by selecting the missing library item and choosing File → Relink Selected Media; all timeline clips using that source update together.
-- Expanded mixer workspace with twelve horizontally scrollable channel strips.
+- Add up to eight video lanes and eight audio lanes; route clips between lanes, save lane counts and positions in projects, and drop media directly onto a lane.
+- Mixer strips are generated from the project’s audio lanes. Each lane has a saved fader and pan setting; faders are applied to sequence playback and movie export.
 
 ## Important implementation status
-The timeline UI is connected to a frame-based editing core. Primary-storyline clips support selection, split, edge trimming, moving/reordering, ripple delete, roll, slip, and slide edits, undo/redo, and snapping to neighboring clip edges or the playhead. Shift-drag a clip body to slip it; Option-drag between adjacent clips to slide. Sequence playback builds an AVFoundation composition from each clip’s source range and timeline position. Export controls, secondary video overlays, and signal-processing mixer routing remain in progress. Mixer strips are still presentation-only.
+The timeline UI is connected to a frame-based editing core. Primary-storyline clips support selection, split, edge trimming, moving/reordering, ripple delete, roll, slip, and slide edits, undo/redo, and snapping to neighboring clip edges or the playhead. Shift-drag a clip body to slip it; Option-drag between adjacent clips to slide. Sequence playback builds an AVFoundation composition from each clip’s source range and timeline position. The timeline can contain clips on secondary video and audio lanes. Sequence playback and export currently composite only a single video stream, so overlapping secondary video clips are not yet rendered as overlays. Audio from any audio lane is mixed with its saved fader level. Pan, mute, solo, live meters, buses, and inserts are not connected yet.
 
 ## Product roadmap
 1. Project document model: save/open projects, media relinking, sequence settings and exact rational frame rates. (Initial implementation complete.)
-2. Timeline engine: real clip instances, source in/out points, track routing, snapping, blade, ripple/roll/slip/slide edits, undo/redo. (Primary-storyline split, trim, move, ripple-delete, roll, slip, slide, undo/redo, snapping, and linked audio detachment with waveform display are implemented; secondary video overlays remain.)
-3. Playback engine: AVMutableComposition-based sequence playback with selected sequence frame duration and mixed source frame rates. (Initial sequence playback and a playback-following, auto-scrolling playhead are implemented; track mixing and further playback polish remain.)
+2. Timeline engine: real clip instances, source in/out points, track routing, snapping, blade, ripple/roll/slip/slide edits, undo/redo. (Primary-storyline editing, linked audio detachment, waveform display, configurable video/audio lanes, and clip routing are implemented; secondary video compositing remains.)
+3. Playback engine: AVMutableComposition-based sequence playback with selected sequence frame duration and mixed source frame rates. (Initial sequence playback, playback-following auto-scroll, and per-audio-lane faders are implemented; secondary video compositing and pan/mute/solo routing remain.)
 4. Export: frame-accurate video/audio render pipeline, codecs, resolution and frame-rate controls.
-5. Audio engine: functional multichannel mixer, track faders/pan, buses, sends, inserts, automation and meters shared by playback/export.
+5. Audio engine: lane faders now affect playback/export; pan, mute/solo, buses, sends, inserts, automation and live meters remain.
 6. Color grading, scopes, effects, transitions, titles, generators, proxies and background rendering.
 7. Documented third-party plugin SDK and bundle format.
 
