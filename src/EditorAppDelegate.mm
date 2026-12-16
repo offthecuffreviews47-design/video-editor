@@ -611,21 +611,22 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         if(x<midpoint) break;
         index++;
     }
-    __block void (^insertNext)(NSUInteger);
-    insertNext=^(NSUInteger offset) {
-        if(offset>=urls.count) return;
-        NSURL *url=urls[offset];
-        [self addMediaURLs:@[url]];
-        [self loadDurationForURL:url completion:^(double seconds,NSError *error) {
-            if(error) {
-                self.projectStatus.stringValue=[NSString stringWithFormat:@"Could not add %@: %@",url.lastPathComponent,error.localizedDescription];
-            } else {
-                [self insertURLToTimeline:url duration:seconds atIndex:index++];
-            }
-            insertNext(offset+1);
-        }];
-    };
-    insertNext(0);
+    [self loadAndInsertDroppedURLs:urls atIndex:index offset:0];
+}
+- (void)loadAndInsertDroppedURLs:(NSArray<NSURL *> *)urls atIndex:(NSUInteger)index offset:(NSUInteger)offset {
+    if(offset>=urls.count) return;
+    NSURL *url=urls[offset];
+    [self addMediaURLs:@[url]];
+    [self loadDurationForURL:url completion:^(double seconds,NSError *error) {
+        NSUInteger nextIndex=index;
+        if(error) {
+            self.projectStatus.stringValue=[NSString stringWithFormat:@"Could not add %@: %@",url.lastPathComponent,error.localizedDescription];
+        } else {
+            [self insertURLToTimeline:url duration:seconds atIndex:index];
+            nextIndex=index+1;
+        }
+        [self loadAndInsertDroppedURLs:urls atIndex:nextIndex offset:offset+1];
+    }];
 }
 - (void)normalizeMagneticStoryline {
     NSUInteger count=self.timelineItems.count;
