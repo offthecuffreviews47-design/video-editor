@@ -1,11 +1,14 @@
 #import "EditorAppDelegate.h"
 #import "AudioMixerView.h"
+#import "TimelineEngine.h"
 #import <AVKit/AVKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <math.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <string.h>
 #import <stdarg.h>
+#include <string>
+#include <vector>
 
 static NSString *NFXDiagnosticLogPath(void) {
     NSString *library=[NSSearchPathForDirectoriesInDomains(NSLibraryDirectory,NSUserDomainMask,YES) firstObject];
@@ -48,6 +51,11 @@ static void NFXLog(NSString *format, ...) {
 }
 static void NFXUncaughtExceptionHandler(NSException *exception) {
     NFXLog(@"UNCAUGHT_OBJC_EXCEPTION name=%@ reason=%@ stack=%@",exception.name,exception.reason,exception.callStackSymbols);
+}
+static nocturne::Rational NFXFrameRate(NSString *value) {
+    if([value isEqualToString:@"23.976"]) return {24000,1001};
+    if([value isEqualToString:@"29.97"]) return {30000,1001};
+    return {(int64_t)llround(value.doubleValue),1};
 }
 
 @interface NFXDropView : NSView
@@ -384,7 +392,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 }
 @end
 
-@interface EditorAppDelegate ()
+@interface EditorAppDelegate () {
+    nocturne::TimelineEngine _timelineEngine;
+}
 @property(nonatomic, strong) NSWindow *window;
 @property(nonatomic, strong) NSView *rootView;
 @property(nonatomic, strong) NSView *workspace;
@@ -408,6 +418,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *clipOffsets;
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *clipSourceIns;
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *clipSourceDurations;
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *clipIdentifiers;
 @property(nonatomic) CGFloat timelinePixelsPerSecond;
 @property(nonatomic) CGFloat playheadX;
 @property(nonatomic, strong) NSView *mediaList;
@@ -428,6 +439,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.timelineItems = [NSMutableArray array];
     self.clipWidths = [NSMutableArray array]; self.clipOffsets = [NSMutableArray array];
     self.clipSourceIns = [NSMutableArray array]; self.clipSourceDurations = [NSMutableArray array];
+    self.clipIdentifiers = [NSMutableArray array];
     self.timelinePixelsPerSecond = 48.0;
     self.playheadX = 0;
     self.projectFrameRate = 30;
@@ -612,7 +624,10 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [fm addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"]; file.submenu=fm; [main addItem:file];
     NSMenuItem *edit=[[NSMenuItem alloc] initWithTitle:@"Edit" action:nil keyEquivalent:@""]; NSMenu *em=[[NSMenu alloc] initWithTitle:@"Edit"];
     NSMenuItem *sp=[[NSMenuItem alloc] initWithTitle:@"Split Selected Clip" action:@selector(splitSelectedClip:) keyEquivalent:@"b"]; sp.keyEquivalentModifierMask=NSEventModifierFlagCommand; sp.target=self; [em addItem:sp];
-    NSMenuItem *del=[[NSMenuItem alloc] initWithTitle:@"Delete Selected Clip" action:@selector(deleteSelectedClip:) keyEquivalent:@""]; del.target=self; [em addItem:del]; NSMenuItem *play=[[NSMenuItem alloc] initWithTitle:@"Play Timeline" action:@selector(playSequence:) keyEquivalent:@" "]; play.keyEquivalentModifierMask=NSEventModifierFlagCommand; play.target=self; [em addItem:play]; edit.submenu=em; [main addItem:edit]; NSApp.mainMenu=main;
+    NSMenuItem *del=[[NSMenuItem alloc] initWithTitle:@"Delete Selected Clip" action:@selector(deleteSelectedClip:) keyEquivalent:@""]; del.target=self; [em addItem:del];
+    NSMenuItem *undo=[[NSMenuItem alloc] initWithTitle:@"Undo Timeline Edit" action:@selector(undoTimelineEdit:) keyEquivalent:@"z"]; undo.keyEquivalentModifierMask=NSEventModifierFlagCommand; undo.target=self; [em addItem:undo];
+    NSMenuItem *redo=[[NSMenuItem alloc] initWithTitle:@"Redo Timeline Edit" action:@selector(redoTimelineEdit:) keyEquivalent:@"Z"]; redo.keyEquivalentModifierMask=(NSEventModifierFlagCommand|NSEventModifierFlagShift); redo.target=self; [em addItem:redo];
+    NSMenuItem *play=[[NSMenuItem alloc] initWithTitle:@"Play Timeline" action:@selector(playSequence:) keyEquivalent:@" "]; play.keyEquivalentModifierMask=NSEventModifierFlagCommand; play.target=self; [em addItem:play]; edit.submenu=em; [main addItem:edit]; NSApp.mainMenu=main;
 }
 - (NSURL *)projectURLFromPanel:(BOOL)saving {
     NSSavePanel *save=saving ? [NSSavePanel savePanel] : nil;
@@ -788,6 +803,58 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         }
         [self insertURLToTimeline:url duration:seconds atIndex:self.timelineItems.count];
     }];
+}
+- (void)syncTimelineArraysFromEngine {
+    double fps=_timelineEngine.frameRate().value();
+    if(!isfinite(fps) || fps<=0) fps=30.0;
+    self.timelineItems=[NSMutableArray array];
+    self.clipWidths=[NSMutableArray array];
+    self.clipOffsets=[NSMutableArray array];
+    self.clipSourceIns=[NSMutableArray array];
+    self.clipSourceDurations=[NSMutableArray array];
+    self.clipIdentifiers=[NSMutableArray array];
+    for(const nocturne::Clip& clip : _timelineEngine.clips()) {
+        NSString *source=[[NSString alloc] initWithBytes:clip.source.data() length:clip.source.size() encoding:NSUTF8StringEncoding];
+        NSURL *url=source ? [NSURL URLWithString:source] : nil;
+        if(!url.isFileURL) continue;
+        double sourceIn=(double)clip.sourceIn/fps;
+        double sourceDuration=(double)clip.duration()/fps;
+        double timelineDuration=sourceDuration/MAX(0.000001,clip.playbackRate);
+        [self.timelineItems addObject:url];
+        [self.clipIdentifiers addObject:@(clip.id)];
+        [self.clipSourceIns addObject:@(sourceIn)];
+        [self.clipSourceDurations addObject:@(sourceDuration)];
+        [self.clipWidths addObject:@(MAX(12.0,timelineDuration*self.timelinePixelsPerSecond))];
+        [self.clipOffsets addObject:@(4.0+((double)clip.timelineStart/fps)*self.timelinePixelsPerSecond)];
+    }
+}
+- (BOOL)commitTimelineArraysToEngine {
+    NSUInteger count=self.timelineItems.count;
+    if(count!=self.clipIdentifiers.count || count!=self.clipSourceIns.count || count!=self.clipSourceDurations.count) return NO;
+    double fps=_timelineEngine.frameRate().value();
+    if(!isfinite(fps) || fps<=0) return NO;
+    std::vector<size_t> order;
+    order.reserve(count);
+    for(size_t i=0;i<count;i++) order.push_back(i);
+    std::stable_sort(order.begin(),order.end(),[self](size_t a,size_t b) {
+        return self.clipOffsets[a].doubleValue<self.clipOffsets[b].doubleValue;
+    });
+    std::vector<nocturne::Clip> clips;
+    clips.reserve(count);
+    int64_t timelineStart=0;
+    for(size_t index : order) {
+        NSURL *url=self.timelineItems[index];
+        double sourceInSeconds=self.clipSourceIns[index].doubleValue;
+        double durationSeconds=self.clipSourceDurations[index].doubleValue;
+        if(!url.isFileURL || !isfinite(sourceInSeconds) || sourceInSeconds<0 || !isfinite(durationSeconds) || durationSeconds<=0) return NO;
+        int64_t sourceIn=(int64_t)llround(sourceInSeconds*fps);
+        int64_t sourceDuration=MAX((int64_t)1,(int64_t)llround(durationSeconds*fps));
+        uint64_t identifier=self.clipIdentifiers[index].unsignedLongLongValue;
+        if(identifier==0) return NO;
+        clips.push_back({identifier,std::string(url.absoluteString.UTF8String ?: ""),timelineStart,sourceIn,sourceIn+sourceDuration,1.0,true});
+        timelineStart+=sourceDuration;
+    }
+    return _timelineEngine.replaceAll(std::move(clips));
 }
 - (void)insertURLToTimeline:(NSURL *)url duration:(double)seconds atIndex:(NSUInteger)index {
     if(!url || !isfinite(seconds) || seconds<=0) return;
