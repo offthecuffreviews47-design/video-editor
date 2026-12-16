@@ -34,7 +34,7 @@ public:
     void setFrameRate(Rational rate);
     const std::vector<Clip>& clips() const noexcept { return clips_; }
     uint64_t insert(std::string source, int64_t sourceDurationFrames, int64_t timelineStart = -1);
-    bool replaceAll(std::vector<Clip> clips);
+    bool replaceAll(std::vector<Clip> clips, bool createUndoSnapshot = true);
     bool split(uint64_t clipId, int64_t timelineFrame);
     bool trimLeft(uint64_t clipId, int64_t newTimelineStart);
     bool trimRight(uint64_t clipId, int64_t newTimelineEnd);
