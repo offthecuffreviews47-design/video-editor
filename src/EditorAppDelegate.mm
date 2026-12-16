@@ -1092,7 +1092,14 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     if(index==NSNotFound) { self.projectStatus.stringValue=@"Select a video clip before detaching its audio."; NSBeep(); return; }
     if(self.clipTrackIndices[index].integerValue==1) {
         uint64_t linked=self.clipLinkedIdentifiers[index].unsignedLongLongValue;
-        if(linked==0 || !_timelineEngine.removeLinkedClips(linked)) { self.projectStatus.stringValue=@"This audio clip is not linked to a video clip."; NSBeep(); return; }
+        if(linked==0) {
+            self.clipTrackIndices[index]=@0;
+            if(![self commitTimelineArraysToEngine:NO]) { self.projectStatus.stringValue=@"Could not move this clip back to the primary storyline."; return; }
+            [self normalizeMagneticStoryline];
+            self.projectStatus.stringValue=@"Clip returned to the primary video storyline";
+            return;
+        }
+        if(!_timelineEngine.removeLinkedClips(linked)) { self.projectStatus.stringValue=@"Could not reattach audio to its video clip."; NSBeep(); return; }
         self.selectedTimelineClipID=@(linked);
         [self normalizeMagneticStoryline];
         self.projectStatus.stringValue=@"Audio reattached to its video clip";
