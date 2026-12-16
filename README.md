@@ -13,7 +13,7 @@ A native macOS nonlinear video editor, built in working, testable milestones.
 - Import multiple video, audio, and still-image files into the media library.
 - Select an imported video to open it in the native AVKit viewer and play it.
 - Detach a video clip’s audio without moving the video: choose Edit → Detach/Reattach Audio for Selected Video Clip. The detached audio appears on a separate lane with a waveform.
-- Build and play a sequential AVFoundation composition from timeline media using the selected sequence frame duration; video and audio tracks are assembled asynchronously after media metadata loads. The timeline playhead follows playback and auto-scrolls to remain visible.
+- Build and play a sequential AVFoundation composition from timeline media using the selected sequence frame duration; video and audio tracks are assembled asynchronously after media metadata loads. The timeline playhead follows sequence playback and matching media preview playback, and auto-scrolls to remain visible.
 - Include a standalone C++20 frame-based timeline core with rational frame rates, clip source ranges, split, trim, move, ripple-delete, duration calculation, and undo/redo history.
 - Choose a project frame-rate setting: 23.976, 24, 25, 29.97, 30, 50, 59.94, or 60 fps.
 - Source files remain at their original media frame rates; project frame rate is a separate sequence setting.
