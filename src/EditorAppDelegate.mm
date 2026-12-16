@@ -1927,7 +1927,8 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
                 NSError *audioError=nil;
                 if([audio insertTimeRange:CMTimeRangeMake(sourceStart,sourceDuration) ofTrack:a atTime:timelineStart error:&audioError]) {
                     AVMutableAudioMixInputParameters *parameters=[AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:audio];
-                    [parameters setVolume:[self.audioTrackVolumes[@(audioRoute)] doubleValue] > 0 ? [self.audioTrackVolumes[@(audioRoute)] doubleValue] : (self.audioTrackVolumes[@(audioRoute)] ? 0.0 : 0.82) atTime:kCMTimeZero];
+                    NSNumber *volume=self.audioTrackVolumes[@(audioRoute)];
+                    [parameters setVolume:volume ? volume.doubleValue : 0.82 atTime:kCMTimeZero];
                     [audioMixParameters addObject:parameters];
                 }
                 if(audioError) NSLog(@"Audio insert failed for %@: %@",sources[i],audioError);
