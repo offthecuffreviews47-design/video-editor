@@ -21,6 +21,41 @@
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)s { NSArray *u=[s.draggingPasteboard readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}]; if(u.count) { NSPoint p=[self convertPoint:s.draggingLocation fromView:nil]; dispatch_async(dispatch_get_main_queue(), ^{ if(self.dropLocationHandler) self.dropLocationHandler(u,p); else if(self.dropHandler) self.dropHandler(u); }); } return u.count>0; }
 @end
 
+@interface NFXPlayheadView : NSView
+@property(nonatomic) CGFloat playheadX;
+@property(nonatomic,copy) void (^onScrub)(CGFloat);
+@end
+@implementation NFXPlayheadView
+- (void)drawRect:(NSRect)dirtyRect {
+    (void)dirtyRect;
+    CGFloat x=self.playheadX;
+    [[NSColor colorWithCalibratedRed:1.0 green:0.25 blue:0.42 alpha:1.0] setStroke];
+    NSBezierPath *line=[NSBezierPath bezierPath];
+    line.lineWidth=1.5;
+    [line moveToPoint:NSMakePoint(x,0)];
+    [line lineToPoint:NSMakePoint(x,self.bounds.size.height-10)];
+    [line stroke];
+    [[NSColor colorWithCalibratedRed:1.0 green:0.25 blue:0.42 alpha:1.0] setFill];
+    NSBezierPath *head=[NSBezierPath bezierPath];
+    [head moveToPoint:NSMakePoint(x-6,self.bounds.size.height)];
+    [head lineToPoint:NSMakePoint(x+6,self.bounds.size.height)];
+    [head lineToPoint:NSMakePoint(x,self.bounds.size.height-10)];
+    [head closePath];
+    [head fill];
+}
+- (NSView *)hitTest:(NSPoint)p {
+    return fabs(p.x-self.playheadX)<=9.0 ? self : nil;
+}
+- (void)mouseDown:(NSEvent *)e {
+    NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
+    if(self.onScrub) self.onScrub(p.x);
+}
+- (void)mouseDragged:(NSEvent *)e {
+    NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
+    if(self.onScrub) self.onScrub(p.x);
+}
+@end
+
 @interface NFXMediaDragView : NSView <NSDraggingSource>
 @property(nonatomic,strong) NSURL *mediaURL;
 @property(nonatomic,copy) NSString *displayTitle;
