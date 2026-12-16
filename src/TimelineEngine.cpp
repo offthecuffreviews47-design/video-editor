@@ -75,12 +75,13 @@ uint64_t TimelineEngine::duplicateToTrack(uint64_t id, int32_t trackIndex) {
     checkpoint();
     original=find(id);
     Clip copy=*original;
-    copy.id=nextId_++;
+    const uint64_t duplicateId=nextId_++;
+    copy.id=duplicateId;
     copy.trackIndex=trackIndex;
     copy.linkedClipId=id;
     clips_.push_back(std::move(copy));
     sort();
-    return clips_.back().id;
+    return duplicateId;
 }
 bool TimelineEngine::removeClip(uint64_t id) {
     auto it=std::find_if(clips_.begin(),clips_.end(),[id](const Clip& c){return c.id==id;});
