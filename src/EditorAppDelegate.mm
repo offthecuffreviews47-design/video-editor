@@ -980,14 +980,12 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 - (void)detachAudioFromClipID:(NSNumber *)identifier {
     NSUInteger index=[self.clipIdentifiers indexOfObject:identifier];
     if(index==NSNotFound) return;
-    double fps=_timelineEngine.frameRate().value();
-    int64_t start=(int64_t)llround(MAX(0.0,(self.clipOffsets[index].doubleValue-4.0)/MAX(1.0,self.timelinePixelsPerSecond))*fps);
     uint64_t audioID=_timelineEngine.duplicateToTrack(identifier.unsignedLongLongValue,1);
     if(audioID==0) { self.projectStatus.stringValue=@"Could not detach this clip’s audio."; return; }
     [self syncTimelineArraysFromEngine];
     self.selectedTimelineClipID=@(audioID);
     [self normalizeMagneticStoryline];
-    self.projectStatus.stringValue=[NSString stringWithFormat:@"Audio detached to the Audio Track • video remains in the primary storyline • %.2f sec",CMTimeGetSeconds(CMTimeMake(start,(int32_t)llround(fps)))];
+    self.projectStatus.stringValue=@"Audio detached to the Audio Track; video remains in the primary storyline";
 }
 - (void)detachOrReattachAudio:(id)sender {
     (void)sender;
@@ -1590,6 +1588,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSArray<NSNumber *> *sourceIns=[self.clipSourceIns copy];
     NSArray<NSNumber *> *sourceDurations=[self.clipSourceDurations copy];
     NSArray<NSNumber *> *trackIndices=[self.clipTrackIndices copy];
+    NSArray<NSNumber *> *linkedIdentifiers=[self.clipLinkedIdentifiers copy];
+    NSArray<NSNumber *> *clipIdentifiers=[self.clipIdentifiers copy];
     NSString *fps=self.frameRatePopup.titleOfSelectedItem ?: @"30";
     int32_t n=30,d=1;
     if([fps isEqualToString:@"23.976"]){n=24000;d=1001;}
@@ -1636,7 +1636,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
                 [video insertTimeRange:CMTimeRangeMake(sourceStart,sourceDuration) ofTrack:v atTime:timelineStart error:&error];
                 if(error) NSLog(@"Video insert failed for %@: %@",sources[i],error);
             }
-            if(a){
+            BOOL audioDetached=NO;
+            if(route==0 && i<clipIdentifiers.count) for(NSUInteger j=0;j<linkedIdentifiers.count;j++) if(trackIndices[j].integerValue==1 && linkedIdentifiers[j].unsignedLongLongValue==clipIdentifiers[i].unsignedLongLongValue) { audioDetached=YES; break; }
+            if(a && (route==1 || !audioDetached)){
                 AVMutableCompositionTrack *audio=[composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
                 NSError *audioError=nil;
                 [audio insertTimeRange:CMTimeRangeMake(sourceStart,sourceDuration) ofTrack:a atTime:timelineStart error:&audioError];
@@ -1683,6 +1685,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSArray<NSNumber *> *sourceIns=[self.clipSourceIns copy];
     NSArray<NSNumber *> *sourceDurations=[self.clipSourceDurations copy];
     NSArray<NSNumber *> *trackIndices=[self.clipTrackIndices copy];
+    NSArray<NSNumber *> *linkedIdentifiers=[self.clipLinkedIdentifiers copy];
+    NSArray<NSNumber *> *clipIdentifiers=[self.clipIdentifiers copy];
     NSArray<NSNumber *> *starts=[self.clipOffsets copy];
     NSArray<NSNumber *> *widths=[self.clipWidths copy];
     CGFloat scale=self.timelinePixelsPerSecond;
@@ -1718,7 +1722,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
                 if(!hasVideo && v.naturalSize.width>0 && v.naturalSize.height>0) { render=CGSizeMake(fabs(v.naturalSize.width),fabs(v.naturalSize.height)); hasVideo=YES; }
                 if(![video insertTimeRange:range ofTrack:v atTime:at error:&insertError]) break;
             }
-            if(a) {
+            BOOL audioDetached=NO;
+            if(route==0 && i<clipIdentifiers.count) for(NSUInteger j=0;j<linkedIdentifiers.count;j++) if(trackIndices[j].integerValue==1 && linkedIdentifiers[j].unsignedLongLongValue==clipIdentifiers[i].unsignedLongLongValue) { audioDetached=YES; break; }
+            if(a && (route==1 || !audioDetached)) {
                 AVMutableCompositionTrack *audio=[composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
                 NSError *audioError=nil;
                 if(![audio insertTimeRange:range ofTrack:a atTime:at error:&audioError] && !insertError) insertError=audioError;
