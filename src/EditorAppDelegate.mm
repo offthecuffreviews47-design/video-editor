@@ -766,7 +766,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 }
 - (void)saveProject:(id)sender {
     (void)sender;
-    if(self.timelineItems.count!=self.clipSourceIns.count || self.timelineItems.count!=self.clipSourceDurations.count) {
+    if(self.timelineItems.count!=self.clipSourceIns.count || self.timelineItems.count!=self.clipSourceDurations.count || self.timelineItems.count!=self.clipTrackIndices.count || self.timelineItems.count!=self.clipLinkedIdentifiers.count || self.timelineItems.count!=self.clipOffsets.count) {
         self.projectStatus.stringValue=@"Cannot save: timeline clip data is inconsistent.";
         return;
     }
