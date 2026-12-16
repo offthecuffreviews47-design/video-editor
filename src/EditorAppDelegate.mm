@@ -53,7 +53,7 @@ static void NFXLog(NSString *format, ...) {
 static void NFXUncaughtExceptionHandler(NSException *exception) {
     NFXLog(@"UNCAUGHT_OBJC_EXCEPTION name=%@ reason=%@ stack=%@",exception.name,exception.reason,exception.callStackSymbols);
 }
-static NSArray<AVVideoCompositionInstruction *> *NFXBuildVideoInstructions(
+static NSArray<AVMutableVideoCompositionInstruction *> *NFXBuildVideoInstructions(
     NSArray<AVMutableCompositionTrack *> *tracks,
     NSArray<NSNumber *> *laneIndices,
     NSArray<NSNumber *> *startSeconds,
@@ -1998,6 +1998,8 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
             CMTime t=CMTimeMakeWithSeconds(end,600); if(CMTimeCompare(t,total)>0) total=t;
         }
         if(CMTimeCompare(total,kCMTimeZero)<=0){self.projectStatus.stringValue=@"No playable clips in timeline";NSBeep();return;}
+        hasVideo=videoTracks.count>0;
+        hasVideo=videoTracks.count>0;
         AVMutableVideoComposition *vc=[AVMutableVideoComposition videoComposition];
         vc.renderSize=render; vc.frameDuration=CMTimeMake(d,n);
         if(videoTracks.count) vc.instructions=NFXBuildVideoInstructions(videoTracks,videoLaneIndices,videoStartSeconds,videoEndSeconds,videoTransforms,total);
