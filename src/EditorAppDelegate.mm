@@ -1220,6 +1220,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     audioLane.wantsLayer=YES;
     audioLane.layer.backgroundColor=EditorColor(0.09,0.105,0.115).CGColor;
     audioLane.layer.cornerRadius=3;
+    audioLane.toolTip=@"Select a clip, then choose Edit > Move Selected Clip Between Video and Audio Tracks";
     [self.clipList addSubview:audioLane];
     for(NSInteger i=0;i<(NSInteger)self.timelineItems.count;i++) {
         NSView *clipParent=(self.clipTrackIndices[i].integerValue==1) ? audioLane : lane;
@@ -1415,7 +1416,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             if(weakClip.didMove) {
                 NSMutableArray<NSNumber *> *order=[NSMutableArray array];
                 for(NSUInteger k=0;k<weakSelf.timelineItems.count;k++) [order addObject:@(k)];
-                [order sortUsingComparator:^NSComparisonResult(NSNumber *a,NSNumber *b) { return [weakSelf.clipOffsets[a.unsignedIntegerValue] compare:weakSelf.clipOffsets[b.unsignedIntegerValue]]; }];
+                [order sortUsingComparator:^NSComparisonResult(NSNumber *a,NSNumber *b) { NSUInteger ai=a.unsignedIntegerValue,bi=b.unsignedIntegerValue; NSInteger at=weakSelf.clipTrackIndices[ai].integerValue,bt=weakSelf.clipTrackIndices[bi].integerValue; if(at!=bt) return at<bt?NSOrderedAscending:NSOrderedDescending; return [weakSelf.clipOffsets[ai] compare:weakSelf.clipOffsets[bi]]; }];
                 NSMutableArray *items=[NSMutableArray array], *widths=[NSMutableArray array], *offsets=[NSMutableArray array], *ins=[NSMutableArray array], *durations=[NSMutableArray array], *identifiers=[NSMutableArray array], *tracks=[NSMutableArray array]; NSUInteger newIndex=0;
                 for(NSUInteger k=0;k<order.count;k++) { NSUInteger old=order[k].unsignedIntegerValue; if(old==(NSUInteger)i) newIndex=k; [items addObject:weakSelf.timelineItems[old]]; [widths addObject:weakSelf.clipWidths[old]]; [offsets addObject:weakSelf.clipOffsets[old]]; [ins addObject:weakSelf.clipSourceIns[old]]; [durations addObject:weakSelf.clipSourceDurations[old]]; [identifiers addObject:weakSelf.clipIdentifiers[old]]; [tracks addObject:weakSelf.clipTrackIndices[old]]; }
                 weakSelf.timelineItems=items; weakSelf.clipWidths=widths; weakSelf.clipOffsets=offsets; weakSelf.clipSourceIns=ins; weakSelf.clipSourceDurations=durations; weakSelf.clipIdentifiers=identifiers; weakSelf.clipTrackIndices=tracks;
