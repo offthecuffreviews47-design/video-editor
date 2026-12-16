@@ -644,7 +644,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSMenuItem *edit=[[NSMenuItem alloc] initWithTitle:@"Edit" action:nil keyEquivalent:@""]; NSMenu *em=[[NSMenu alloc] initWithTitle:@"Edit"];
     NSMenuItem *sp=[[NSMenuItem alloc] initWithTitle:@"Split Selected Clip" action:@selector(splitSelectedClip:) keyEquivalent:@"b"]; sp.keyEquivalentModifierMask=NSEventModifierFlagCommand; sp.target=self; [em addItem:sp];
     NSMenuItem *del=[[NSMenuItem alloc] initWithTitle:@"Delete Selected Clip" action:@selector(deleteSelectedClip:) keyEquivalent:@""]; del.target=self; [em addItem:del];
-    NSMenuItem *route=[[NSMenuItem alloc] initWithTitle:@"Move Selected Clip Between Video and Audio Tracks" action:@selector(toggleSelectedClipTrack:) keyEquivalent:@""]; route.target=self; [em addItem:route];
+    NSMenuItem *route=[[NSMenuItem alloc] initWithTitle:@"Detach/Reattach Audio for Selected Video Clip" action:@selector(toggleSelectedClipTrack:) keyEquivalent:@""]; route.target=self; [em addItem:route];
     NSMenuItem *undo=[[NSMenuItem alloc] initWithTitle:@"Undo Timeline Edit" action:@selector(undoTimelineEdit:) keyEquivalent:@"z"]; undo.keyEquivalentModifierMask=NSEventModifierFlagCommand; undo.target=self; [em addItem:undo];
     NSMenuItem *redo=[[NSMenuItem alloc] initWithTitle:@"Redo Timeline Edit" action:@selector(redoTimelineEdit:) keyEquivalent:@"Z"]; redo.keyEquivalentModifierMask=(NSEventModifierFlagCommand|NSEventModifierFlagShift); redo.target=self; [em addItem:redo];
     NSMenuItem *play=[[NSMenuItem alloc] initWithTitle:@"Play Timeline" action:@selector(playSequence:) keyEquivalent:@" "]; play.keyEquivalentModifierMask=NSEventModifierFlagCommand; play.target=self; [em addItem:play]; edit.submenu=em; [main addItem:edit]; NSApp.mainMenu=main;
@@ -977,16 +977,59 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     }
     [self rebuildTimeline];
 }
-- (void)toggleSelectedClipTrack:(id)sender {
+- (void)detachAudioFromClipID:(NSNumber *)identifier {
+    NSUInteger index=[self.clipIdentifiers indexOfObject:identifier];
+    if(index==NSNotFound) return;
+    double fps=_timelineEngine.frameRate().value();
+    int64_t start=(int64_t)llround(MAX(0.0,(self.clipOffsets[index].doubleValue-4.0)/MAX(1.0,self.timelinePixelsPerSecond))*fps);
+    uint64_t audioID=_timelineEngine.duplicateToTrack(identifier.unsignedLongLongValue,1);
+    if(audioID==0) { self.projectStatus.stringValue=@"Could not detach this clip’s audio."; return; }
+    [self syncTimelineArraysFromEngine];
+    self.selectedTimelineClipID=@(audioID);
+    [self normalizeMagneticStoryline];
+    self.projectStatus.stringValue=[NSString stringWithFormat:@"Audio detached to the Audio Track • video remains in the primary storyline • %.2f sec",CMTimeGetSeconds(CMTimeMake(start,(int32_t)llround(fps)))];
+}
+- (void)detachOrReattachAudio:(id)sender {
     (void)sender;
     NSNumber *identifier=self.selectedTimelineClipID;
     NSUInteger index=identifier ? [self.clipIdentifiers indexOfObject:identifier] : NSNotFound;
-    if(index==NSNotFound || index>=self.clipTrackIndices.count) { self.projectStatus.stringValue=@"Select a timeline clip to route it."; NSBeep(); return; }
-    NSInteger nextTrack=self.clipTrackIndices[index].integerValue==1 ? 0 : 1;
-    self.clipTrackIndices[index]=@(nextTrack);
-    if(![self commitTimelineArraysToEngine:NO]) { self.projectStatus.stringValue=@"Could not route the selected clip."; return; }
-    [self normalizeMagneticStoryline];
-    self.projectStatus.stringValue=nextTrack==1 ? @"Clip routed to the secondary audio track" : @"Clip returned to the primary video storyline";
+    if(index==NSNotFound) { self.projectStatus.stringValue=@"Select a video clip before detaching its audio."; NSBeep(); return; }
+    if(self.clipTrackIndices[index].integerValue==1) {
+        uint64_t linked=self.clipLinkedIdentifiers[index].unsignedLongLongValue;
+        if(linked==0 || !_timelineEngine.removeClip(identifier.unsignedLongLongValue)) { self.projectStatus.stringValue=@"This audio clip is not linked to a video clip."; NSBeep(); return; }
+        self.selectedTimelineClipID=@(linked);
+        [self normalizeMagneticStoryline];
+        self.projectStatus.stringValue=@"Audio reattached to its video clip";
+        return;
+    }
+    uint64_t selectedID=identifier.unsignedLongLongValue;
+    for(NSUInteger i=0;i<self.clipLinkedIdentifiers.count;i++) {
+        if(self.clipLinkedIdentifiers[i].unsignedLongLongValue==selectedID) {
+            uint64_t detachedID=self.clipIdentifiers[i].unsignedLongLongValue;
+            if(_timelineEngine.removeClip(detachedID)) {
+                [self normalizeMagneticStoryline];
+                self.projectStatus.stringValue=@"Audio reattached to its video clip";
+            }
+            return;
+        }
+    }
+    NSURL *url=self.timelineItems[index];
+    AVURLAsset *asset=[AVURLAsset URLAssetWithURL:url options:nil];
+    self.projectStatus.stringValue=[NSString stringWithFormat:@"Checking audio: %@",url.lastPathComponent];
+    [asset loadValuesAsynchronouslyForKeys:@[@"tracks"] completionHandler:^{
+        NSError *error=nil;
+        AVKeyValueStatus status=[asset statusOfValueForKey:@"tracks" error:&error];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSUInteger current=[self.clipIdentifiers indexOfObject:@(selectedID)];
+            if(current==NSNotFound) return;
+            if(status!=AVKeyValueStatusLoaded || [asset tracksWithMediaType:AVMediaTypeAudio].count==0) {
+                self.projectStatus.stringValue=[NSString stringWithFormat:@"%@ has no readable audio track%@",url.lastPathComponent,error ? [NSString stringWithFormat:@": %@",error.localizedDescription] : @""];
+                NSBeep();
+                return;
+            }
+            [self detachAudioFromClipID:@(selectedID)];
+        });
+    }];
 }
 
 - (void)splitSelectedClip:(id)sender {
