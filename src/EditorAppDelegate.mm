@@ -433,6 +433,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *clipSourceDurations;
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *clipIdentifiers;
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *clipTrackIndices;
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *clipLinkedIdentifiers;
 @property(nonatomic) CGFloat timelinePixelsPerSecond;
 @property(nonatomic) CGFloat playheadX;
 @property(nonatomic, strong) NSView *mediaList;
@@ -456,6 +457,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.clipSourceIns = [NSMutableArray array]; self.clipSourceDurations = [NSMutableArray array];
     self.clipIdentifiers = [NSMutableArray array];
     self.clipTrackIndices = [NSMutableArray array];
+    self.clipLinkedIdentifiers = [NSMutableArray array];
     self.timelinePixelsPerSecond = 48.0;
     self.playheadX = 0;
     self.projectFrameRate = 30;
@@ -679,6 +681,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             @"sourceInSeconds":self.clipSourceIns[i],
             @"durationSeconds":self.clipSourceDurations[i],
             @"trackIndex":(self.clipTrackIndices.count>i ? self.clipTrackIndices[i] : @0),
+            @"linkedClipId":(self.clipLinkedIdentifiers.count>i ? self.clipLinkedIdentifiers[i] : @0),
             @"timelineStartSeconds":@(MAX(0.0,(self.clipOffsets[i].doubleValue-4.0)/MAX(1.0,self.timelinePixelsPerSecond)))
         }];
     }
@@ -736,6 +739,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSMutableArray<NSNumber *> *sourceIns=[NSMutableArray array];
     NSMutableArray<NSNumber *> *durations=[NSMutableArray array];
     NSMutableArray<NSNumber *> *trackIndices=[NSMutableArray array];
+    NSMutableArray<NSNumber *> *linkedIdentifiers=[NSMutableArray array];
     NSMutableArray<NSNumber *> *timelineStarts=[NSMutableArray array];
     double trackEnds[2]={0,0};
     for(id clip in parsed[@"clips"]) {
@@ -758,6 +762,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         NSNumber *track=[clip[@"trackIndex"] isKindOfClass:[NSNumber class]] ? clip[@"trackIndex"] : @0;
         NSInteger trackIndex=MAX(0,MIN(1,track.integerValue));
         [trackIndices addObject:@(trackIndex)];
+        NSNumber *linkedID=[clip[@"linkedClipId"] isKindOfClass:[NSNumber class]] ? clip[@"linkedClipId"] : @0;
+        [linkedIdentifiers addObject:linkedID];
         NSNumber *savedStart=[clip[@"timelineStartSeconds"] isKindOfClass:[NSNumber class]] ? clip[@"timelineStartSeconds"] : nil;
         double timelineStart=savedStart && isfinite(savedStart.doubleValue) && savedStart.doubleValue>=0 ? savedStart.doubleValue : trackEnds[trackIndex];
         [timelineStarts addObject:@(timelineStart)];
@@ -769,6 +775,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.clipSourceIns=sourceIns;
     self.clipSourceDurations=durations;
     self.clipTrackIndices=trackIndices;
+    self.clipLinkedIdentifiers=linkedIdentifiers;
     self.clipWidths=[NSMutableArray arrayWithCapacity:durations.count];
     self.clipOffsets=[NSMutableArray arrayWithCapacity:durations.count];
     self.clipIdentifiers=[NSMutableArray arrayWithCapacity:durations.count];
@@ -854,6 +861,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.clipSourceDurations=[NSMutableArray array];
     self.clipIdentifiers=[NSMutableArray array];
     self.clipTrackIndices=[NSMutableArray array];
+    self.clipLinkedIdentifiers=[NSMutableArray array];
     for(const nocturne::Clip& clip : _timelineEngine.clips()) {
         NSString *source=[[NSString alloc] initWithBytes:clip.source.data() length:clip.source.size() encoding:NSUTF8StringEncoding];
         NSURL *url=source ? [NSURL URLWithString:source] : nil;
@@ -864,6 +872,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         [self.timelineItems addObject:url];
         [self.clipIdentifiers addObject:@(clip.id)];
         [self.clipTrackIndices addObject:@(clip.trackIndex)];
+        [self.clipLinkedIdentifiers addObject:@(clip.linkedClipId)];
         [self.clipSourceIns addObject:@(sourceIn)];
         [self.clipSourceDurations addObject:@(sourceDuration)];
         [self.clipWidths addObject:@(MAX(12.0,timelineDuration*self.timelinePixelsPerSecond))];
@@ -872,7 +881,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 }
 - (BOOL)commitTimelineArraysToEngine:(BOOL)resetUndoHistory {
     NSUInteger count=self.timelineItems.count;
-    if(count!=self.clipIdentifiers.count || count!=self.clipSourceIns.count || count!=self.clipSourceDurations.count || count!=self.clipTrackIndices.count) return NO;
+    if(count!=self.clipIdentifiers.count || count!=self.clipSourceIns.count || count!=self.clipSourceDurations.count || count!=self.clipTrackIndices.count || count!=self.clipLinkedIdentifiers.count) return NO;
     double fps=_timelineEngine.frameRate().value();
     if(!isfinite(fps) || fps<=0) return NO;
     std::vector<size_t> order;
@@ -897,7 +906,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         if(identifier==0) return NO;
         int32_t track=(int32_t)MAX(0,MIN(1,self.clipTrackIndices[index].intValue));
         int64_t timelineStart=track==0 ? primaryStart : (int64_t)llround(MAX(0.0,(self.clipOffsets[index].doubleValue-4.0)/MAX(1.0,self.timelinePixelsPerSecond))*fps);
-        clips.push_back({identifier,std::string(url.absoluteString.UTF8String ?: ""),timelineStart,sourceIn,sourceIn+sourceDuration,1.0,true,track});
+        clips.push_back({identifier,std::string(url.absoluteString.UTF8String ?: ""),timelineStart,sourceIn,sourceIn+sourceDuration,1.0,true,track,self.clipLinkedIdentifiers[index].unsignedLongLongValue});
         if(track==0) primaryStart+=sourceDuration;
     }
     return _timelineEngine.replaceAll(std::move(clips),!resetUndoHistory);
@@ -1417,9 +1426,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
                 NSMutableArray<NSNumber *> *order=[NSMutableArray array];
                 for(NSUInteger k=0;k<weakSelf.timelineItems.count;k++) [order addObject:@(k)];
                 [order sortUsingComparator:^NSComparisonResult(NSNumber *a,NSNumber *b) { NSUInteger ai=a.unsignedIntegerValue,bi=b.unsignedIntegerValue; NSInteger at=weakSelf.clipTrackIndices[ai].integerValue,bt=weakSelf.clipTrackIndices[bi].integerValue; if(at!=bt) return at<bt?NSOrderedAscending:NSOrderedDescending; return [weakSelf.clipOffsets[ai] compare:weakSelf.clipOffsets[bi]]; }];
-                NSMutableArray *items=[NSMutableArray array], *widths=[NSMutableArray array], *offsets=[NSMutableArray array], *ins=[NSMutableArray array], *durations=[NSMutableArray array], *identifiers=[NSMutableArray array], *tracks=[NSMutableArray array]; NSUInteger newIndex=0;
-                for(NSUInteger k=0;k<order.count;k++) { NSUInteger old=order[k].unsignedIntegerValue; if(old==(NSUInteger)i) newIndex=k; [items addObject:weakSelf.timelineItems[old]]; [widths addObject:weakSelf.clipWidths[old]]; [offsets addObject:weakSelf.clipOffsets[old]]; [ins addObject:weakSelf.clipSourceIns[old]]; [durations addObject:weakSelf.clipSourceDurations[old]]; [identifiers addObject:weakSelf.clipIdentifiers[old]]; [tracks addObject:weakSelf.clipTrackIndices[old]]; }
-                weakSelf.timelineItems=items; weakSelf.clipWidths=widths; weakSelf.clipOffsets=offsets; weakSelf.clipSourceIns=ins; weakSelf.clipSourceDurations=durations; weakSelf.clipIdentifiers=identifiers; weakSelf.clipTrackIndices=tracks;
+                NSMutableArray *items=[NSMutableArray array], *widths=[NSMutableArray array], *offsets=[NSMutableArray array], *ins=[NSMutableArray array], *durations=[NSMutableArray array], *identifiers=[NSMutableArray array], *tracks=[NSMutableArray array], *links=[NSMutableArray array]; NSUInteger newIndex=0;
+                for(NSUInteger k=0;k<order.count;k++) { NSUInteger old=order[k].unsignedIntegerValue; if(old==(NSUInteger)i) newIndex=k; [items addObject:weakSelf.timelineItems[old]]; [widths addObject:weakSelf.clipWidths[old]]; [offsets addObject:weakSelf.clipOffsets[old]]; [ins addObject:weakSelf.clipSourceIns[old]]; [durations addObject:weakSelf.clipSourceDurations[old]]; [identifiers addObject:weakSelf.clipIdentifiers[old]]; [tracks addObject:weakSelf.clipTrackIndices[old]]; [links addObject:weakSelf.clipLinkedIdentifiers[old]]; }
+                weakSelf.timelineItems=items; weakSelf.clipWidths=widths; weakSelf.clipOffsets=offsets; weakSelf.clipSourceIns=ins; weakSelf.clipSourceDurations=durations; weakSelf.clipIdentifiers=identifiers; weakSelf.clipTrackIndices=tracks; weakSelf.clipLinkedIdentifiers=links;
                 weakSelf.selectedTimelineClipID=clipIdentifier;
                 weakSelf.selectedClip=[@{@"url":url,@"id":clipIdentifier,@"index":@(newIndex)} mutableCopy];
                 if(![weakSelf commitTimelineArraysToEngine:NO]) {
