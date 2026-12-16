@@ -108,7 +108,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     if(!url || !isfinite(duration) || duration<=0) return;
 
     NSUInteger count=(NSUInteger)floor(self.bounds.size.width/58.0);
-    count=MIN(16,MAX(1,count));
+    count=MIN((NSUInteger)16,MAX((NSUInteger)1,count));
     NSFileManager *fm=[NSFileManager defaultManager];
     NSURL *cacheRoot=[[[fm URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask] firstObject]
                       URLByAppendingPathComponent:@"NOCTURNEVideo/TimelineThumbnails" isDirectory:YES];
@@ -128,7 +128,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     for(NSUInteger i=0;i<count;i++) {
         NSString *path=[[cacheRoot URLByAppendingPathComponent:[NSString stringWithFormat:@"%@-%lu.png",key,(unsigned long)i]] path];
         [cachePaths addObject:path];
-        NSImage *image=[NSImage imageWithContentsOfFile:path];
+        NSImage *image=[[NSImage alloc] initWithContentsOfFile:path];
         if(image) [cachedImages addObject:image];
         else { cacheComplete=NO; [cachedImages addObject:[NSNull null]]; }
     }
