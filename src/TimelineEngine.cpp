@@ -69,6 +69,26 @@ bool TimelineEngine::replaceAll(std::vector<Clip> clips, bool createUndoSnapshot
     sort();
     return true;
 }
+uint64_t TimelineEngine::duplicateToTrack(uint64_t id, int32_t trackIndex) {
+    Clip* original=find(id);
+    if(!original || trackIndex<0) return 0;
+    checkpoint();
+    original=find(id);
+    Clip copy=*original;
+    copy.id=nextId_++;
+    copy.trackIndex=trackIndex;
+    copy.linkedClipId=id;
+    clips_.push_back(std::move(copy));
+    sort();
+    return clips_.back().id;
+}
+bool TimelineEngine::removeClip(uint64_t id) {
+    auto it=std::find_if(clips_.begin(),clips_.end(),[id](const Clip& c){return c.id==id;});
+    if(it==clips_.end()) return false;
+    checkpoint();
+    clips_.erase(std::find_if(clips_.begin(),clips_.end(),[id](const Clip& c){return c.id==id;}));
+    return true;
+}
 bool TimelineEngine::split(uint64_t id, int64_t frame) {
     Clip* clip = find(id);
     if (!clip) return false;
