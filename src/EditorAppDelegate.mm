@@ -352,14 +352,21 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             reader.timeRange=CMTimeRangeMake(CMTimeMakeWithSeconds(sourceIn,600),CMTimeMakeWithSeconds(duration,600));
             NSDictionary *settings=@{
                 AVFormatIDKey:@(kAudioFormatLinearPCM),
-                AVSampleRateKey:@4000,
+                AVSampleRateKey:@8000,
                 AVNumberOfChannelsKey:@1,
                 AVLinearPCMBitDepthKey:@16,
                 AVLinearPCMIsBigEndianKey:@NO,
                 AVLinearPCMIsFloatKey:@NO,
                 AVLinearPCMIsNonInterleaved:@NO
             };
-            AVAssetReaderTrackOutput *output=[[AVAssetReaderTrackOutput alloc] initWithTrack:audioTrack outputSettings:settings];
+            AVAssetReaderTrackOutput *output=nil;
+            @try {
+                output=[[AVAssetReaderTrackOutput alloc] initWithTrack:audioTrack outputSettings:settings];
+            } @catch(NSException *exception) {
+                NFXLog(@"WAVEFORM_OUTPUT_FAILED reason=%@",exception.reason ?: @"unknown");
+                [reader cancelReading];
+                return;
+            }
             output.alwaysCopiesSampleData=NO;
             if(![reader canAddOutput:output]) return;
             [reader addOutput:output];
@@ -368,7 +375,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             NSMutableData *peaks=[NSMutableData dataWithLength:binCount*sizeof(float)];
             float *peakValues=(float *)peaks.mutableBytes;
             NSUInteger sampleIndex=0;
-            NSUInteger expectedSamples=MAX((NSUInteger)1,(NSUInteger)ceil(duration*4000.0));
+            NSUInteger expectedSamples=MAX((NSUInteger)1,(NSUInteger)ceil(duration*8000.0));
             while(reader.status==AVAssetReaderStatusReading) {
                 CMSampleBufferRef sample=[output copyNextSampleBuffer];
                 if(!sample) break;
