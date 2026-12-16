@@ -48,7 +48,7 @@ uint64_t TimelineEngine::insert(std::string source, int64_t sourceDurationFrames
     sort();
     return id;
 }
-bool TimelineEngine::replaceAll(std::vector<Clip> clips) {
+bool TimelineEngine::replaceAll(std::vector<Clip> clips, bool createUndoSnapshot) {
     std::unordered_set<uint64_t> ids;
     uint64_t nextId = 1;
     for (const auto& clip : clips) {
@@ -58,7 +58,8 @@ bool TimelineEngine::replaceAll(std::vector<Clip> clips) {
             !ids.insert(clip.id).second) return false;
         if (clip.id >= nextId) nextId = clip.id + 1;
     }
-    checkpoint();
+    if (createUndoSnapshot) checkpoint();
+    else { undo_.clear(); redo_.clear(); }
     clips_ = std::move(clips);
     nextId_ = nextId;
     sort();
