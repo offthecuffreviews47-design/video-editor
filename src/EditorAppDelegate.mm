@@ -554,6 +554,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic) NSInteger projectFrameRate;
 - (void)removeSequenceTimeObserver;
 - (void)beginSequenceTimeObservation;
+- (void)beginPreviewTimeObservationForURL:(NSURL *)url;
+- (void)updateTimelinePlayheadAtX:(CGFloat)x;
 @end
 
 @implementation EditorAppDelegate
@@ -1315,6 +1317,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.projectStatus.stringValue=[NSString stringWithFormat:@"Loading preview: %@",url.lastPathComponent];
     self.player=[AVPlayer playerWithPlayerItem:item];
     self.playerView.player=self.player;
+    [self beginPreviewTimeObservationForURL:url];
     [self.player play];
 }
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary<NSKeyValueChangeKey,id> *)change context:(void *)context {
@@ -1692,6 +1695,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         self.previewURL=url;
         self.player=[AVPlayer playerWithURL:url];
         self.playerView.player=self.player;
+        [self beginPreviewTimeObservationForURL:url];
     }
     [self.player pause];
     [self.player seekToTime:CMTimeMakeWithSeconds(MAX(0,sourceTime),600)
@@ -1893,6 +1897,51 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.sequenceTimeObserver=nil;
     self.sequenceObserverPlayer=nil;
 }
+- (void)updateTimelinePlayheadAtX:(CGFloat)x {
+    if(!isfinite(x) || !self.playheadView) return;
+    self.playheadX=MAX(0.0,x);
+    self.playheadView.playheadX=self.playheadX;
+    [self.playheadView setNeedsDisplay:YES];
+    if(!self.timelineScrollView || !self.clipList) return;
+    NSClipView *clipView=self.timelineScrollView.contentView;
+    NSRect visible=clipView.documentVisibleRect;
+    CGFloat documentX=124.0+self.playheadX;
+    CGFloat nextOrigin=clipView.bounds.origin.x;
+    if(documentX>NSMaxX(visible)-72.0) nextOrigin=documentX-visible.size.width*0.75;
+    else if(documentX<NSMinX(visible)+24.0) nextOrigin=documentX-24.0;
+    CGFloat maximumOrigin=MAX(0.0,self.clipList.frame.size.width-visible.size.width);
+    nextOrigin=MIN(maximumOrigin,MAX(0.0,nextOrigin));
+    if(fabs(nextOrigin-clipView.bounds.origin.x)>1.0) {
+        [clipView scrollToPoint:NSMakePoint(nextOrigin,clipView.bounds.origin.y)];
+        [self.timelineScrollView reflectScrolledClipView:clipView];
+    }
+}
+- (void)beginPreviewTimeObservationForURL:(NSURL *)url {
+    [self removeSequenceTimeObserver];
+    AVPlayer *player=self.player;
+    if(!player || !url) return;
+    __weak typeof(self) weakSelf=self;
+    __weak AVPlayer *weakPlayer=player;
+    self.sequenceObserverPlayer=player;
+    NFXLog(@"PLAYHEAD_FOLLOW_OBSERVER_ATTACHED mode=preview");
+    self.sequenceTimeObserver=[player addPeriodicTimeObserverForInterval:CMTimeMake(1,10)
+                                                                    queue:dispatch_get_main_queue()
+                                                               usingBlock:^(CMTime time) {
+        EditorAppDelegate *editor=weakSelf;
+        if(!editor || weakPlayer!=editor.player) return;
+        double sourceTime=CMTimeGetSeconds(time);
+        if(!isfinite(sourceTime) || sourceTime<0) return;
+        for(NSUInteger i=0;i<editor.timelineItems.count;i++) {
+            if(![editor.timelineItems[i] isEqual:url]) continue;
+            double sourceIn=editor.clipSourceIns[i].doubleValue;
+            double duration=editor.clipSourceDurations[i].doubleValue;
+            if(sourceTime+0.01<sourceIn || sourceTime>sourceIn+duration+0.05) continue;
+            CGFloat x=editor.clipOffsets[i].doubleValue+(sourceTime-sourceIn)*editor.timelinePixelsPerSecond;
+            [editor updateTimelinePlayheadAtX:x];
+            return;
+        }
+    }];
+}
 - (void)beginSequenceTimeObservation {
     [self removeSequenceTimeObserver];
     AVPlayer *player=self.player;
@@ -1900,6 +1949,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     __weak typeof(self) weakSelf=self;
     __weak AVPlayer *weakPlayer=player;
     self.sequenceObserverPlayer=player;
+    NFXLog(@"PLAYHEAD_FOLLOW_OBSERVER_ATTACHED mode=sequence");
     self.sequenceTimeObserver=[player addPeriodicTimeObserverForInterval:CMTimeMake(1,10)
                                                                     queue:dispatch_get_main_queue()
                                                                usingBlock:^(CMTime time) {
@@ -1908,22 +1958,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         double seconds=CMTimeGetSeconds(time);
         if(!isfinite(seconds) || seconds<0 || !editor.playheadView) return;
         CGFloat x=4.0+seconds*editor.timelinePixelsPerSecond;
-        editor.playheadX=x;
-        editor.playheadView.playheadX=x;
-        [editor.playheadView setNeedsDisplay:YES];
-        if(!editor.timelineScrollView || !editor.clipList) return;
-        NSClipView *clipView=editor.timelineScrollView.contentView;
-        NSRect visible=clipView.documentVisibleRect;
-        CGFloat documentX=124.0+x;
-        CGFloat nextOrigin=clipView.bounds.origin.x;
-        if(documentX>NSMaxX(visible)-72.0) nextOrigin=documentX-visible.size.width*0.75;
-        else if(documentX<NSMinX(visible)+24.0) nextOrigin=documentX-24.0;
-        CGFloat maximumOrigin=MAX(0.0,editor.clipList.frame.size.width-visible.size.width);
-        nextOrigin=MIN(maximumOrigin,MAX(0.0,nextOrigin));
-        if(fabs(nextOrigin-clipView.bounds.origin.x)>1.0) {
-            [clipView scrollToPoint:NSMakePoint(nextOrigin,clipView.bounds.origin.y)];
-            [editor.timelineScrollView reflectScrolledClipView:clipView];
-        }
+        [editor updateTimelinePlayheadAtX:x];
     }];
 }
 
