@@ -877,7 +877,6 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     NSInteger selectedIndex=self.selectedTimelineClipID ? [self.clipIdentifiers indexOfObject:self.selectedTimelineClipID] : NSNotFound;
     NSInteger currentTrack=selectedIndex==NSNotFound ? -1 : self.clipTrackIndices[selectedIndex].integerValue;
     [self.trackPopup removeAllItems];
-    self.trackPopup.addsItemsToMenu=YES;
     if(currentTrack<0) {
         [self.trackPopup addItemWithTitle:@"TRACK"];
         self.trackPopup.lastItem.enabled=NO;
