@@ -552,6 +552,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic, strong) NSView *clipList;
 @property(nonatomic) BOOL mixerVisible;
 @property(nonatomic) NSInteger projectFrameRate;
+- (void)removeSequenceTimeObserver;
+- (void)beginSequenceTimeObservation;
 @end
 
 @implementation EditorAppDelegate
