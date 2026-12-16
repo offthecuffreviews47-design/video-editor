@@ -90,6 +90,13 @@ bool TimelineEngine::removeClip(uint64_t id) {
     clips_.erase(std::find_if(clips_.begin(),clips_.end(),[id](const Clip& c){return c.id==id;}));
     return true;
 }
+bool TimelineEngine::removeLinkedClips(uint64_t id) {
+    const auto matches=[id](const Clip& clip){return clip.trackIndex==1 && clip.linkedClipId==id;};
+    if(std::none_of(clips_.begin(),clips_.end(),matches)) return false;
+    checkpoint();
+    clips_.erase(std::remove_if(clips_.begin(),clips_.end(),matches),clips_.end());
+    return true;
+}
 bool TimelineEngine::split(uint64_t id, int64_t frame) {
     Clip* clip = find(id);
     if (!clip) return false;
