@@ -432,6 +432,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *clipSourceIns;
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *clipSourceDurations;
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *clipIdentifiers;
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *clipTrackIndices;
 @property(nonatomic) CGFloat timelinePixelsPerSecond;
 @property(nonatomic) CGFloat playheadX;
 @property(nonatomic, strong) NSView *mediaList;
@@ -454,6 +455,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.clipWidths = [NSMutableArray array]; self.clipOffsets = [NSMutableArray array];
     self.clipSourceIns = [NSMutableArray array]; self.clipSourceDurations = [NSMutableArray array];
     self.clipIdentifiers = [NSMutableArray array];
+    self.clipTrackIndices = [NSMutableArray array];
     self.timelinePixelsPerSecond = 48.0;
     self.playheadX = 0;
     self.projectFrameRate = 30;
@@ -674,7 +676,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         [clips addObject:@{
             @"mediaURL":self.timelineItems[i].absoluteString ?: @"",
             @"sourceInSeconds":self.clipSourceIns[i],
-            @"durationSeconds":self.clipSourceDurations[i]
+            @"durationSeconds":self.clipSourceDurations[i],
+            @"trackIndex":(self.clipTrackIndices.count>i ? self.clipTrackIndices[i] : @0)
         }];
     }
     NSDictionary *document=@{
@@ -730,6 +733,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSMutableArray<NSURL *> *timeline=[NSMutableArray array];
     NSMutableArray<NSNumber *> *sourceIns=[NSMutableArray array];
     NSMutableArray<NSNumber *> *durations=[NSMutableArray array];
+    NSMutableArray<NSNumber *> *trackIndices=[NSMutableArray array];
     for(id clip in parsed[@"clips"]) {
         if(![clip isKindOfClass:[NSDictionary class]]) {
             self.projectStatus.stringValue=@"Could not open project: a clip record is invalid.";
@@ -747,12 +751,15 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         [timeline addObject:mediaURL];
         [sourceIns addObject:sourceIn];
         [durations addObject:duration];
+        NSNumber *track=[clip[@"trackIndex"] isKindOfClass:[NSNumber class]] ? clip[@"trackIndex"] : @0;
+        [trackIndices addObject:@(MAX(0,MIN(1,track.integerValue)))];
     }
     self.currentProjectURL=url;
     self.mediaItems=media;
     self.timelineItems=timeline;
     self.clipSourceIns=sourceIns;
     self.clipSourceDurations=durations;
+    self.clipTrackIndices=trackIndices;
     self.clipWidths=[NSMutableArray arrayWithCapacity:durations.count];
     self.clipOffsets=[NSMutableArray arrayWithCapacity:durations.count];
     self.clipIdentifiers=[NSMutableArray arrayWithCapacity:durations.count];
@@ -837,6 +844,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.clipSourceIns=[NSMutableArray array];
     self.clipSourceDurations=[NSMutableArray array];
     self.clipIdentifiers=[NSMutableArray array];
+    self.clipTrackIndices=[NSMutableArray array];
     for(const nocturne::Clip& clip : _timelineEngine.clips()) {
         NSString *source=[[NSString alloc] initWithBytes:clip.source.data() length:clip.source.size() encoding:NSUTF8StringEncoding];
         NSURL *url=source ? [NSURL URLWithString:source] : nil;
@@ -846,6 +854,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         double timelineDuration=sourceDuration/MAX(0.000001,clip.playbackRate);
         [self.timelineItems addObject:url];
         [self.clipIdentifiers addObject:@(clip.id)];
+        [self.clipTrackIndices addObject:@(clip.trackIndex)];
         [self.clipSourceIns addObject:@(sourceIn)];
         [self.clipSourceDurations addObject:@(sourceDuration)];
         [self.clipWidths addObject:@(MAX(12.0,timelineDuration*self.timelinePixelsPerSecond))];
@@ -854,7 +863,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 }
 - (BOOL)commitTimelineArraysToEngine:(BOOL)resetUndoHistory {
     NSUInteger count=self.timelineItems.count;
-    if(count!=self.clipIdentifiers.count || count!=self.clipSourceIns.count || count!=self.clipSourceDurations.count) return NO;
+    if(count!=self.clipIdentifiers.count || count!=self.clipSourceIns.count || count!=self.clipSourceDurations.count || count!=self.clipTrackIndices.count) return NO;
     double fps=_timelineEngine.frameRate().value();
     if(!isfinite(fps) || fps<=0) return NO;
     std::vector<size_t> order;
@@ -865,7 +874,6 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     });
     std::vector<nocturne::Clip> clips;
     clips.reserve(count);
-    int64_t timelineStart=0;
     for(size_t index : order) {
         NSURL *url=self.timelineItems[index];
         double sourceInSeconds=self.clipSourceIns[index].doubleValue;
@@ -875,8 +883,9 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         int64_t sourceDuration=MAX((int64_t)1,(int64_t)llround(durationSeconds*fps));
         uint64_t identifier=self.clipIdentifiers[index].unsignedLongLongValue;
         if(identifier==0) return NO;
-        clips.push_back({identifier,std::string(url.absoluteString.UTF8String ?: ""),timelineStart,sourceIn,sourceIn+sourceDuration,1.0,true});
-        timelineStart+=sourceDuration;
+        int32_t track=(int32_t)MAX(0,MIN(1,self.clipTrackIndices[index].intValue));
+        int64_t timelineStart=(int64_t)llround(MAX(0.0,(self.clipOffsets[index].doubleValue-4.0)/MAX(1.0,self.timelinePixelsPerSecond))*fps);
+        clips.push_back({identifier,std::string(url.absoluteString.UTF8String ?: ""),timelineStart,sourceIn,sourceIn+sourceDuration,1.0,true,track});
     }
     return _timelineEngine.replaceAll(std::move(clips),!resetUndoHistory);
 }
