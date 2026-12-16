@@ -677,7 +677,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
             @"mediaURL":self.timelineItems[i].absoluteString ?: @"",
             @"sourceInSeconds":self.clipSourceIns[i],
             @"durationSeconds":self.clipSourceDurations[i],
-            @"trackIndex":(self.clipTrackIndices.count>i ? self.clipTrackIndices[i] : @0)
+            @"trackIndex":(self.clipTrackIndices.count>i ? self.clipTrackIndices[i] : @0),
+            @"timelineStartSeconds":@(MAX(0.0,(self.clipOffsets[i].doubleValue-4.0)/MAX(1.0,self.timelinePixelsPerSecond)))
         }];
     }
     NSDictionary *document=@{
@@ -734,6 +735,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     NSMutableArray<NSNumber *> *sourceIns=[NSMutableArray array];
     NSMutableArray<NSNumber *> *durations=[NSMutableArray array];
     NSMutableArray<NSNumber *> *trackIndices=[NSMutableArray array];
+    NSMutableArray<NSNumber *> *timelineStarts=[NSMutableArray array];
+    double trackEnds[2]={0,0};
     for(id clip in parsed[@"clips"]) {
         if(![clip isKindOfClass:[NSDictionary class]]) {
             self.projectStatus.stringValue=@"Could not open project: a clip record is invalid.";
@@ -752,7 +755,12 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         [sourceIns addObject:sourceIn];
         [durations addObject:duration];
         NSNumber *track=[clip[@"trackIndex"] isKindOfClass:[NSNumber class]] ? clip[@"trackIndex"] : @0;
-        [trackIndices addObject:@(MAX(0,MIN(1,track.integerValue)))];
+        NSInteger trackIndex=MAX(0,MIN(1,track.integerValue));
+        [trackIndices addObject:@(trackIndex)];
+        NSNumber *savedStart=[clip[@"timelineStartSeconds"] isKindOfClass:[NSNumber class]] ? clip[@"timelineStartSeconds"] : nil;
+        double timelineStart=savedStart && isfinite(savedStart.doubleValue) && savedStart.doubleValue>=0 ? savedStart.doubleValue : trackEnds[trackIndex];
+        [timelineStarts addObject:@(timelineStart)];
+        trackEnds[trackIndex]=timelineStart+duration.doubleValue;
     }
     self.currentProjectURL=url;
     self.mediaItems=media;
@@ -766,7 +774,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     for(NSUInteger i=0;i<durations.count;i++) {
         NSNumber *duration=durations[i];
         [self.clipWidths addObject:@(MAX(12.0,duration.doubleValue*self.timelinePixelsPerSecond))];
-        [self.clipOffsets addObject:@0];
+        [self.clipOffsets addObject:@(4.0+timelineStarts[i].doubleValue*self.timelinePixelsPerSecond)];
         [self.clipIdentifiers addObject:@(i+1)];
     }
     NSString *fps=[parsed[@"sequenceFrameRate"] isKindOfClass:[NSString class]] ? parsed[@"sequenceFrameRate"] : @"30";
