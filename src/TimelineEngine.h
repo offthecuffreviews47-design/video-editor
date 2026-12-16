@@ -39,6 +39,7 @@ public:
     bool replaceAll(std::vector<Clip> clips, bool createUndoSnapshot = true);
     uint64_t duplicateToTrack(uint64_t clipId, int32_t trackIndex);
     bool removeClip(uint64_t clipId);
+    bool removeLinkedClips(uint64_t clipId);
     bool split(uint64_t clipId, int64_t timelineFrame);
     bool trimLeft(uint64_t clipId, int64_t newTimelineStart);
     bool trimRight(uint64_t clipId, int64_t newTimelineEnd);
