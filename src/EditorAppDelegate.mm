@@ -46,7 +46,7 @@
     [head fill];
 }
 - (NSView *)hitTest:(NSPoint)p {
-    return fabs(p.x-self.playheadX)<=9.0 ? self : nil;
+    return (fabs(p.x-self.playheadX)<=9.0 && p.y>=self.bounds.size.height-18.0) ? self : nil;
 }
 - (void)mouseDown:(NSEvent *)e {
     NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
@@ -107,6 +107,28 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 }
 
 
+
+@interface NFXTimelineRulerView : NSView
+@property(nonatomic) CGFloat pixelsPerSecond;
+@property(nonatomic,copy) void (^onScrub)(CGFloat);
+@end
+@implementation NFXTimelineRulerView
+- (void)drawRect:(NSRect)dirtyRect {
+    (void)dirtyRect;
+    [[NSColor colorWithCalibratedWhite:0.085 alpha:1] setFill]; NSRectFill(self.bounds);
+    CGFloat step=MAX(1.0,self.pixelsPerSecond), major=step*5.0;
+    NSDictionary *attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:8],NSForegroundColorAttributeName:[NSColor colorWithCalibratedWhite:0.62 alpha:1]};
+    for(CGFloat x=0;x<self.bounds.size.width;x+=step) {
+        BOOL isMajor=fmod(x,major)<0.5;
+        [[NSColor colorWithCalibratedWhite:isMajor?0.48:0.25 alpha:1] setStroke];
+        NSBezierPath *tick=[NSBezierPath bezierPath]; tick.lineWidth=1; [tick moveToPoint:NSMakePoint(x,0)]; [tick lineToPoint:NSMakePoint(x,isMajor?12:6)]; [tick stroke];
+        if(isMajor) { NSString *t=[NSString stringWithFormat:@"%.0f",x/MAX(1.0,self.pixelsPerSecond)]; [t drawAtPoint:NSMakePoint(x+3,2) withAttributes:attrs]; }
+    }
+}
+- (void)mouseDown:(NSEvent *)e { NSPoint p=[self convertPoint:e.locationInWindow fromView:nil]; if(self.onScrub) self.onScrub(p.x); }
+- (void)mouseDragged:(NSEvent *)e { NSPoint p=[self convertPoint:e.locationInWindow fromView:nil]; if(self.onScrub) self.onScrub(p.x); }
+@end
+
 @interface NFXClipView : NSView
 @property(nonatomic,copy) void (^dropHandler)(NSArray<NSURL *> *);
 @property(nonatomic,copy) void (^onSelect)(void);
@@ -123,6 +145,8 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
 @property(nonatomic,copy) NSString *thumbnailRequestID;
 @property(nonatomic) CGFloat downX,initialX,initialWidth;
 @property(nonatomic) BOOL trim;
+@property(nonatomic) BOOL selected;
+@property(nonatomic) BOOL didMove;
 @property(nonatomic) NSInteger trimEdge;
 @end
 @implementation NFXClipView
@@ -154,7 +178,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     [self setNeedsDisplay:YES];
     if(!url || !isfinite(duration) || duration<=0) return;
 
-    NSUInteger count=(NSUInteger)floor(self.bounds.size.width/180.0);
+    NSUInteger count=(NSUInteger)ceil(self.thumbnailDuration/1.5);
     count=MIN((NSUInteger)32,MAX((NSUInteger)1,count));
     NSFileManager *fm=[NSFileManager defaultManager];
     NSURL *cacheRoot=[[[fm URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask] firstObject]
@@ -273,11 +297,15 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
                           NSForegroundColorAttributeName:[NSColor whiteColor]};
     NSString *title=self.displayTitle ?: @"Video";
     [title drawInRect:NSMakeRect(6,2,MAX(0,bounds.size.width-12),12) withAttributes:attrs];
+    if(self.selected) {
+        [[NSColor colorWithCalibratedRed:1.0 green:0.78 blue:0.18 alpha:1.0] setStroke];
+        NSBezierPath *selection=[NSBezierPath bezierPathWithRect:NSInsetRect(bounds,0.75,0.75)]; selection.lineWidth=2.0; [selection stroke];
+    }
 }
 - (NSView *)hitTest:(NSPoint)p { NSPoint local=[self convertPoint:p fromView:self.superview]; return NSPointInRect(local,self.bounds) ? self : nil; }
 - (void)mouseDown:(NSEvent *)e {
-    if(self.onScrub) { NSPoint p=[self convertPoint:e.locationInWindow toView:self.superview]; self.onScrub(p.x); }
     if(self.onSelect)self.onSelect();
+    self.didMove=NO;
     self.downX=e.locationInWindow.x;
     self.initialX=self.frame.origin.x;
     self.initialWidth=self.frame.size.width;
@@ -286,6 +314,7 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
     self.trim = self.trimEdge != 0;
 }
 - (void)mouseDragged:(NSEvent *)e {
+    self.didMove=YES;
     CGFloat dx=e.locationInWindow.x-self.downX;
     CGFloat x=self.initialX, w=self.initialWidth;
     if(self.trimEdge < 0) { x=MAX(0,self.initialX+dx); w=MAX(12,self.initialWidth-dx); }
@@ -719,13 +748,16 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
         [weakSelf seekTimelineToX:p.x];
     };
     [self.clipList addSubview:lane];
+    NFXTimelineRulerView *ruler=[[NFXTimelineRulerView alloc] initWithFrame:NSMakeRect(0,140,contentWidth-132,20)];
+    ruler.pixelsPerSecond=self.timelinePixelsPerSecond;
+    ruler.onScrub=^(CGFloat x) { NSPoint p=[lane convertPoint:NSMakePoint(x,0) toView:weakSelf.clipList]; [weakSelf seekTimelineToX:p.x]; };
+    [lane addSubview:ruler];
     for(NSInteger i=0;i<(NSInteger)self.timelineItems.count;i++) {
         NSURL *url=self.timelineItems[i];
-        NFXClipView *clip=[[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue,3,self.clipWidths[i].doubleValue,150)];
+        NFXClipView *clip=[[NFXClipView alloc] initWithFrame:NSMakeRect(self.clipOffsets[i].doubleValue,3,self.clipWidths[i].doubleValue,132)];
         __weak NFXClipView *weakClip=clip;
-        clip.onScrub=^(CGFloat x) { NSPoint p=[lane convertPoint:NSMakePoint(x,0) toView:weakSelf.clipList]; [weakSelf seekTimelineToX:p.x]; };
         clip.onZoom=^(CGFloat magnification,NSPoint point) { [weakSelf zoomTimelineByFactor:exp(magnification)]; };
-        clip.onSelect=^{ weakSelf.selectedClip=[@{@"url":url,@"index":@(i)} mutableCopy]; weakSelf.projectStatus.stringValue=[NSString stringWithFormat:@"Selected clip: %@",url.lastPathComponent]; };
+        clip.onSelect=^{ weakSelf.selectedClip=[@{@"url":url,@"index":@(i)} mutableCopy]; weakSelf.projectStatus.stringValue=[NSString stringWithFormat:@"Selected clip: %@",url.lastPathComponent]; for(NSView *v in lane.subviews) if([v isKindOfClass:[NFXClipView class]]) { NFXClipView *cv=(NFXClipView *)v; cv.selected=(cv==weakClip); [cv setNeedsDisplay:YES]; } };
         clip.dropHandler=^(NSArray<NSURL *> *urls) {
             NSUInteger insertionIndex=MIN((NSUInteger)i+1,weakSelf.timelineItems.count);
             for(NSURL *droppedURL in urls) {
@@ -751,13 +783,25 @@ static NSColor *EditorColor(CGFloat r, CGFloat g, CGFloat b) {
                 width=duration*weakSelf.timelinePixelsPerSecond;
             }
             weakSelf.clipWidths[i]=@(width);
-            weakClip.frame=NSMakeRect(x,3,width,150);
+            weakClip.frame=NSMakeRect(x,3,width,132);
             if(edge!=1) weakSelf.clipOffsets[i]=@(x);
         };
-        clip.onFinish=^{ weakSelf.selectedClip=[@{@"url":url,@"index":@(i)} mutableCopy]; [weakSelf normalizeMagneticStoryline]; };
+        clip.onFinish=^{
+            if(weakClip.didMove) {
+                NSMutableArray<NSNumber *> *order=[NSMutableArray array];
+                for(NSUInteger k=0;k<weakSelf.timelineItems.count;k++) [order addObject:@(k)];
+                [order sortUsingComparator:^NSComparisonResult(NSNumber *a,NSNumber *b) { return [weakSelf.clipOffsets[a.unsignedIntegerValue] compare:weakSelf.clipOffsets[b.unsignedIntegerValue]]; }];
+                NSMutableArray *items=[NSMutableArray array], *widths=[NSMutableArray array], *offsets=[NSMutableArray array], *ins=[NSMutableArray array], *durations=[NSMutableArray array]; NSUInteger newIndex=0;
+                for(NSUInteger k=0;k<order.count;k++) { NSUInteger old=order[k].unsignedIntegerValue; if(old==(NSUInteger)i) newIndex=k; [items addObject:weakSelf.timelineItems[old]]; [widths addObject:weakSelf.clipWidths[old]]; [offsets addObject:weakSelf.clipOffsets[old]]; [ins addObject:weakSelf.clipSourceIns[old]]; [durations addObject:weakSelf.clipSourceDurations[old]]; }
+                weakSelf.timelineItems=items; weakSelf.clipWidths=widths; weakSelf.clipOffsets=offsets; weakSelf.clipSourceIns=ins; weakSelf.clipSourceDurations=durations;
+                weakSelf.selectedClip=[@{@"url":url,@"index":@(newIndex)} mutableCopy];
+            } else { weakSelf.selectedClip=[@{@"url":url,@"index":@(i)} mutableCopy]; }
+            [weakSelf normalizeMagneticStoryline];
+        };
         clip.wantsLayer=YES;
         clip.layer.cornerRadius=3;
         clip.displayTitle=url.lastPathComponent;
+        clip.selected=(self.selectedClip && [self.selectedClip[@"url"] isEqual:url] && [self.selectedClip[@"index"] integerValue]==i);
         [clip setThumbnailURL:url sourceIn:self.clipSourceIns[i].doubleValue duration:self.clipSourceDurations[i].doubleValue];
         [lane addSubview:clip];
     }
