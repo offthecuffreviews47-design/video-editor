@@ -90,7 +90,9 @@ static NSArray<AVMutableVideoCompositionInstruction *> *NFXBuildVideoInstruction
         for(NSNumber *item in active) {
             NSUInteger i=item.unsignedIntegerValue;
             AVMutableVideoCompositionLayerInstruction *layer=[AVMutableVideoCompositionLayerInstruction videoCompositionLayerInstructionWithAssetTrack:tracks[i]];
-            [layer setTransform:transforms[i].CGAffineTransformValue atTime:CMTimeMakeWithSeconds(start,600)];
+            CGAffineTransform sourceTransform=CGAffineTransformIdentity;
+            [transforms[i] getValue:&sourceTransform];
+            [layer setTransform:sourceTransform atTime:CMTimeMakeWithSeconds(start,600)];
             [layers addObject:layer];
         }
         AVMutableVideoCompositionInstruction *instruction=[AVMutableVideoCompositionInstruction videoCompositionInstruction];
@@ -782,9 +784,6 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     NSButton *splitButton = [NSButton buttonWithTitle:@"SPLIT" target:self action:@selector(splitSelectedClip:)];
     splitButton.frame = NSMakeRect(366, 356, 60, 28);
     [self.timeline addSubview:splitButton];
-    NSButton *exportButton = [NSButton buttonWithTitle:@"EXPORT" target:self action:@selector(exportTimeline:)];
-    exportButton.frame = NSMakeRect(512, 356, 82, 28);
-    [self.timeline addSubview:exportButton];
     NSButton *deleteButton = [NSButton buttonWithTitle:@"DELETE" target:self action:@selector(deleteSelectedClip:)];
     deleteButton.frame = NSMakeRect(432, 356, 70, 28);
     [self.timeline addSubview:deleteButton];
@@ -834,6 +833,8 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     NSMenuItem *file=[[NSMenuItem alloc] initWithTitle:@"File" action:nil keyEquivalent:@""]; NSMenu *fm=[[NSMenu alloc] initWithTitle:@"File"];
     NSMenuItem *openProject=[[NSMenuItem alloc] initWithTitle:@"Open Project…" action:@selector(openProject:) keyEquivalent:@"o"]; openProject.keyEquivalentModifierMask=NSEventModifierFlagCommand; openProject.target=self; [fm addItem:openProject];
     NSMenuItem *saveProject=[[NSMenuItem alloc] initWithTitle:@"Save Project" action:@selector(saveProject:) keyEquivalent:@"s"]; saveProject.keyEquivalentModifierMask=NSEventModifierFlagCommand; saveProject.target=self; [fm addItem:saveProject];
+    [fm addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *exportItem=[[NSMenuItem alloc] initWithTitle:@"Export…" action:@selector(exportTimeline:) keyEquivalent:@"e"]; exportItem.keyEquivalentModifierMask=NSEventModifierFlagCommand; exportItem.target=self; [fm addItem:exportItem];
     NSMenuItem *imp=[[NSMenuItem alloc] initWithTitle:@"Import Media…" action:@selector(importMedia:) keyEquivalent:@"i"]; imp.keyEquivalentModifierMask=NSEventModifierFlagCommand; imp.target=self; [fm addItem:imp];
     NSMenuItem *relink=[[NSMenuItem alloc] initWithTitle:@"Relink Selected Media…" action:@selector(relinkSelectedMedia:) keyEquivalent:@""]; relink.target=self; [fm addItem:relink];
     NSMenuItem *diagnostics=[[NSMenuItem alloc] initWithTitle:@"Open Diagnostic Log" action:@selector(openDiagnosticLog:) keyEquivalent:@""]; diagnostics.target=self; [fm addItem:diagnostics];
@@ -1983,7 +1984,8 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
                     double start=CMTimeGetSeconds(timelineStart);
                     [videoStartSeconds addObject:@(start)];
                     [videoEndSeconds addObject:@(start+dur)];
-                    [videoTransforms addObject:[NSValue valueWithCGAffineTransform:v.preferredTransform]];
+                    CGAffineTransform sourceTransform=v.preferredTransform;
+                    [videoTransforms addObject:[NSValue value:&sourceTransform withObjCType:@encode(CGAffineTransform)]];
                 } else if(error) NSLog(@"Video insert failed for %@: %@",sources[i],error);
             }
             BOOL audioDetached=NO;
@@ -2027,14 +2029,44 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
 - (void)exportTimeline:(id)sender {
     (void)sender;
     if(self.timelineItems.count==0) { self.projectStatus.stringValue=@"Add clips to the timeline before exporting."; NSBeep(); return; }
+    NSAlert *settingsAlert=[[NSAlert alloc] init];
+    settingsAlert.messageText=@"Export Settings";
+    settingsAlert.informativeText=@"Choose an output container and maximum render resolution.";
+    settingsAlert.alertStyle=NSAlertStyleInformational;
+    [settingsAlert addButtonWithTitle:@"Continue"];
+    [settingsAlert addButtonWithTitle:@"Cancel"];
+    NSView *settingsView=[[NSView alloc] initWithFrame:NSMakeRect(0,0,300,82)];
+    NSTextField *formatLabel=[NSTextField labelWithString:@"Format"];
+    formatLabel.frame=NSMakeRect(0,54,90,20);
+    NSPopUpButton *formatPopup=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(112,50,188,26) pullsDown:NO];
+    [formatPopup addItemsWithTitles:@[@"QuickTime MOV",@"MPEG-4"]];
+    NSTextField *resolutionLabel=[NSTextField labelWithString:@"Resolution"];
+    resolutionLabel.frame=NSMakeRect(0,16,90,20);
+    NSPopUpButton *resolutionPopup=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(112,12,188,26) pullsDown:NO];
+    [resolutionPopup addItemsWithTitles:@[@"Source / Best Available",@"1920 × 1080",@"1280 × 720",@"854 × 480 (480p)",@"640 × 360 (360p)"]];
+    [settingsView addSubview:formatLabel];
+    [settingsView addSubview:formatPopup];
+    [settingsView addSubview:resolutionLabel];
+    [settingsView addSubview:resolutionPopup];
+    settingsAlert.accessoryView=settingsView;
+    if([settingsAlert runModal]!=NSAlertFirstButtonReturn) return;
+    BOOL useMP4=(formatPopup.indexOfSelectedItem==1);
+    NSString *exportPreset=AVAssetExportPresetHighestQuality;
+    if(resolutionPopup.indexOfSelectedItem==1) exportPreset=AVAssetExportPreset1920x1080;
+    else if(resolutionPopup.indexOfSelectedItem==2) exportPreset=AVAssetExportPreset1280x720;
+    else if(resolutionPopup.indexOfSelectedItem==3) exportPreset=AVAssetExportPreset640x480;
+    else if(resolutionPopup.indexOfSelectedItem==4) exportPreset=AVAssetExportPresetLowQuality;
+    NSString *fileExtension=useMP4?@"mp4":@"mov";
+    AVFileType outputType=useMP4?AVFileTypeMPEG4:AVFileTypeQuickTimeMovie;
+
     NSSavePanel *panel=[NSSavePanel savePanel];
     panel.title=@"Export NOCTURNE Video";
-    panel.nameFieldStringValue=@"NOCTURNE-Export.mov";
-    panel.allowedFileTypes=@[@"mov"];
+    panel.nameFieldStringValue=[@"NOCTURNE-Export" stringByAppendingPathExtension:fileExtension];
+    panel.allowedFileTypes=@[fileExtension];
     panel.canCreateDirectories=YES;
     if([panel runModal]!=NSModalResponseOK || !panel.URL) return;
     NSURL *outputURL=panel.URL;
-    if(![[outputURL.pathExtension lowercaseString] isEqualToString:@"mov"]) outputURL=[outputURL URLByAppendingPathExtension:@"mov"];
+    if(![[outputURL.pathExtension lowercaseString] isEqualToString:fileExtension]) outputURL=[outputURL URLByAppendingPathExtension:fileExtension];
     if([[NSFileManager defaultManager] fileExistsAtPath:outputURL.path]) [[NSFileManager defaultManager] removeItemAtURL:outputURL error:nil];
 
     NSArray<NSURL *> *sources=[self.timelineItems copy];
@@ -2062,7 +2094,11 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     }
     dispatch_group_notify(group,dispatch_get_main_queue(),^{
         AVMutableComposition *composition=[AVMutableComposition composition];
-        AVMutableCompositionTrack *video=[composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+        NSMutableArray<AVMutableCompositionTrack *> *videoTracks=[NSMutableArray array];
+        NSMutableArray<NSNumber *> *videoLaneIndices=[NSMutableArray array];
+        NSMutableArray<NSNumber *> *videoStartSeconds=[NSMutableArray array];
+        NSMutableArray<NSNumber *> *videoEndSeconds=[NSMutableArray array];
+        NSMutableArray<NSValue *> *videoTransforms=[NSMutableArray array];
         NSMutableArray<AVAudioMixInputParameters *> *audioMixParameters=[NSMutableArray array];
         CGSize render=CGSizeMake(1920,1080); BOOL hasVideo=NO; NSError *insertError=nil;
         for(NSUInteger i=0;i<assets.count;i++) {
@@ -2084,7 +2120,8 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
                 double start=CMTimeGetSeconds(at);
                 [videoStartSeconds addObject:@(start)];
                 [videoEndSeconds addObject:@(start+sourceDuration)];
-                [videoTransforms addObject:[NSValue valueWithCGAffineTransform:v.preferredTransform]];
+                CGAffineTransform sourceTransform=v.preferredTransform;
+                [videoTransforms addObject:[NSValue value:&sourceTransform withObjCType:@encode(CGAffineTransform)]];
             }
             BOOL audioDetached=NO;
             if(!NFXIsAudioTrack(route) && i<clipIdentifiers.count) for(NSUInteger j=0;j<linkedIdentifiers.count;j++) if(NFXIsAudioTrack(trackIndices[j].integerValue) && linkedIdentifiers[j].unsignedLongLongValue==clipIdentifiers[i].unsignedLongLongValue) { audioDetached=YES; break; }
@@ -2101,15 +2138,21 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
             }
         }
         if(insertError) { self.projectStatus.stringValue=[NSString stringWithFormat:@"Export assembly failed: %@",insertError.localizedDescription]; NSBeep(); return; }
+        hasVideo=videoTracks.count>0;
         CMTime total=kCMTimeZero;
         for(NSUInteger i=0;i<starts.count;i++) { CMTime end=CMTimeMakeWithSeconds((starts[i].doubleValue+widths[i].doubleValue)/scale,600); if(CMTimeCompare(end,total)>0) total=end; }
         if(CMTimeCompare(total,kCMTimeZero)<=0) { self.projectStatus.stringValue=@"Nothing to export."; return; }
         AVMutableVideoComposition *vc=[AVMutableVideoComposition videoComposition];
         vc.renderSize=render; vc.frameDuration=CMTimeMake(d,n);
         if(videoTracks.count) vc.instructions=NFXBuildVideoInstructions(videoTracks,videoLaneIndices,videoStartSeconds,videoEndSeconds,videoTransforms,total);
-        AVAssetExportSession *exporter=[[AVAssetExportSession alloc] initWithAsset:composition presetName:AVAssetExportPresetHighestQuality];
+        AVAssetExportSession *exporter=[[AVAssetExportSession alloc] initWithAsset:composition presetName:exportPreset];
         if(!exporter) { self.projectStatus.stringValue=@"This timeline cannot be exported with the selected media."; NSBeep(); return; }
-        exporter.outputURL=outputURL; exporter.outputFileType=AVFileTypeQuickTimeMovie; exporter.shouldOptimizeForNetworkUse=YES;
+        if(![exporter.supportedFileTypes containsObject:outputType]) {
+            self.projectStatus.stringValue=[NSString stringWithFormat:@"%@ is not supported for this timeline and resolution.",useMP4?@"MPEG-4":@"QuickTime MOV"];
+            NSBeep();
+            return;
+        }
+        exporter.outputURL=outputURL; exporter.outputFileType=outputType; exporter.shouldOptimizeForNetworkUse=YES;
         if(hasVideo) exporter.videoComposition=vc;
         if(audioMixParameters.count) { AVMutableAudioMix *mix=[AVMutableAudioMix audioMix]; mix.inputParameters=audioMixParameters; exporter.audioMix=mix; }
         self.projectStatus.stringValue=@"Exporting movie…";

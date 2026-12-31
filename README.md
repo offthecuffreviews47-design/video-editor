@@ -29,10 +29,10 @@ The timeline UI is connected to a frame-based editing core. Primary-storyline cl
 1. Project document model: save/open projects, media relinking, sequence settings and exact rational frame rates. (Initial implementation complete.)
 2. Timeline engine: real clip instances, source in/out points, track routing, snapping, blade, ripple/roll/slip/slide edits, undo/redo. (Primary-storyline editing, linked audio detachment, waveform display, configurable video/audio lanes, and clip routing are implemented; multi-lane compositing polish remains.)
 3. Playback engine: AVMutableComposition-based sequence playback with selected sequence frame duration and mixed source frame rates. (Initial sequence playback, playback-following auto-scroll, and per-audio-lane faders are implemented; pan/mute/solo routing and further compositing polish remain.)
-4. Export: frame-accurate video/audio render pipeline, codecs, resolution and frame-rate controls.
-5. Audio engine: lane faders now affect playback/export; pan, mute/solo, buses, sends, inserts, automation and live meters remain.
-6. Color grading, scopes, effects, transitions, titles, generators, proxies and background rendering.
-7. Documented third-party plugin SDK and bundle format.
+4. Export: AVFoundation export assembles independent video tracks, composites overlapping clips by lane, preserves source transforms, applies the selected sequence frame duration, and mixes audio with per-lane faders. Export now offers QuickTime MOV or MPEG-4 containers and source/best-available, 1080p, 720p, 480p, or 360p export options. Explicit codec selection, custom dimensions, export frame-rate override, progress/cancel controls, and broader export validation remain.
+5. Audio engine: lane faders now affect playback/export; pan, mute/solo, buses, sends, inserts, automation and live meters remain. Planned next: complete pan/mute/solo routing and live meters before buses, sends, inserts and automation.
+6. Editorial finishing: color grading, scopes, effects, transitions, titles, generators, proxies and background rendering. Suggested order: titles and transitions, basic color controls/scopes, then effects, generators, proxies and background rendering.
+7. Extensibility: document a third-party plugin SDK and bundle format after the core editing, playback, export and audio workflows are stable.
 
 ## Build
 ```bash
