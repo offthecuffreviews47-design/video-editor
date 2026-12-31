@@ -2043,7 +2043,7 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     NSTextField *resolutionLabel=[NSTextField labelWithString:@"Resolution"];
     resolutionLabel.frame=NSMakeRect(0,16,90,20);
     NSPopUpButton *resolutionPopup=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(112,12,188,26) pullsDown:NO];
-    [resolutionPopup addItemsWithTitles:@[@"Source / Best Available",@"1920 × 1080",@"1280 × 720"]];
+    [resolutionPopup addItemsWithTitles:@[@"Source / Best Available",@"1920 × 1080",@"1280 × 720",@"854 × 480 (480p)",@"640 × 360 (360p)"]];
     [settingsView addSubview:formatLabel];
     [settingsView addSubview:formatPopup];
     [settingsView addSubview:resolutionLabel];
@@ -2054,6 +2054,8 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     NSString *exportPreset=AVAssetExportPresetHighestQuality;
     if(resolutionPopup.indexOfSelectedItem==1) exportPreset=AVAssetExportPreset1920x1080;
     else if(resolutionPopup.indexOfSelectedItem==2) exportPreset=AVAssetExportPreset1280x720;
+    else if(resolutionPopup.indexOfSelectedItem==3) exportPreset=AVAssetExportPreset640x480;
+    else if(resolutionPopup.indexOfSelectedItem==4) exportPreset=AVAssetExportPresetLowQuality;
     NSString *fileExtension=useMP4?@"mp4":@"mov";
     AVFileType outputType=useMP4?AVFileTypeMPEG4:AVFileTypeQuickTimeMovie;
 
