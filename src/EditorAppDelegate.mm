@@ -784,9 +784,6 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     NSButton *splitButton = [NSButton buttonWithTitle:@"SPLIT" target:self action:@selector(splitSelectedClip:)];
     splitButton.frame = NSMakeRect(366, 356, 60, 28);
     [self.timeline addSubview:splitButton];
-    NSButton *exportButton = [NSButton buttonWithTitle:@"EXPORT" target:self action:@selector(exportTimeline:)];
-    exportButton.frame = NSMakeRect(512, 356, 82, 28);
-    [self.timeline addSubview:exportButton];
     NSButton *deleteButton = [NSButton buttonWithTitle:@"DELETE" target:self action:@selector(deleteSelectedClip:)];
     deleteButton.frame = NSMakeRect(432, 356, 70, 28);
     [self.timeline addSubview:deleteButton];
@@ -836,6 +833,8 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     NSMenuItem *file=[[NSMenuItem alloc] initWithTitle:@"File" action:nil keyEquivalent:@""]; NSMenu *fm=[[NSMenu alloc] initWithTitle:@"File"];
     NSMenuItem *openProject=[[NSMenuItem alloc] initWithTitle:@"Open Project…" action:@selector(openProject:) keyEquivalent:@"o"]; openProject.keyEquivalentModifierMask=NSEventModifierFlagCommand; openProject.target=self; [fm addItem:openProject];
     NSMenuItem *saveProject=[[NSMenuItem alloc] initWithTitle:@"Save Project" action:@selector(saveProject:) keyEquivalent:@"s"]; saveProject.keyEquivalentModifierMask=NSEventModifierFlagCommand; saveProject.target=self; [fm addItem:saveProject];
+    [fm addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *exportItem=[[NSMenuItem alloc] initWithTitle:@"Export…" action:@selector(exportTimeline:) keyEquivalent:@"e"]; exportItem.keyEquivalentModifierMask=NSEventModifierFlagCommand; exportItem.target=self; [fm addItem:exportItem];
     NSMenuItem *imp=[[NSMenuItem alloc] initWithTitle:@"Import Media…" action:@selector(importMedia:) keyEquivalent:@"i"]; imp.keyEquivalentModifierMask=NSEventModifierFlagCommand; imp.target=self; [fm addItem:imp];
     NSMenuItem *relink=[[NSMenuItem alloc] initWithTitle:@"Relink Selected Media…" action:@selector(relinkSelectedMedia:) keyEquivalent:@""]; relink.target=self; [fm addItem:relink];
     NSMenuItem *diagnostics=[[NSMenuItem alloc] initWithTitle:@"Open Diagnostic Log" action:@selector(openDiagnosticLog:) keyEquivalent:@""]; diagnostics.target=self; [fm addItem:diagnostics];
