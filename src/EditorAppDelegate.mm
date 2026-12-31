@@ -2029,14 +2029,42 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
 - (void)exportTimeline:(id)sender {
     (void)sender;
     if(self.timelineItems.count==0) { self.projectStatus.stringValue=@"Add clips to the timeline before exporting."; NSBeep(); return; }
+    NSAlert *settingsAlert=[[NSAlert alloc] init];
+    settingsAlert.messageText=@"Export Settings";
+    settingsAlert.informativeText=@"Choose an output container and maximum render resolution.";
+    settingsAlert.alertStyle=NSAlertStyleInformational;
+    [settingsAlert addButtonWithTitle:@"Continue"];
+    [settingsAlert addButtonWithTitle:@"Cancel"];
+    NSView *settingsView=[[NSView alloc] initWithFrame:NSMakeRect(0,0,300,82)];
+    NSTextField *formatLabel=[NSTextField labelWithString:@"Format"];
+    formatLabel.frame=NSMakeRect(0,54,90,20);
+    NSPopUpButton *formatPopup=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(112,50,188,26) pullsDown:NO];
+    [formatPopup addItemsWithTitles:@[@"QuickTime MOV",@"MPEG-4"]];
+    NSTextField *resolutionLabel=[NSTextField labelWithString:@"Resolution"];
+    resolutionLabel.frame=NSMakeRect(0,16,90,20);
+    NSPopUpButton *resolutionPopup=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(112,12,188,26) pullsDown:NO];
+    [resolutionPopup addItemsWithTitles:@[@"Source / Best Available",@"1920 × 1080",@"1280 × 720"]];
+    [settingsView addSubview:formatLabel];
+    [settingsView addSubview:formatPopup];
+    [settingsView addSubview:resolutionLabel];
+    [settingsView addSubview:resolutionPopup];
+    settingsAlert.accessoryView=settingsView;
+    if([settingsAlert runModal]!=NSAlertFirstButtonReturn) return;
+    BOOL useMP4=[formatPopup.indexOfSelectedItem==1];
+    NSString *exportPreset=AVAssetExportPresetHighestQuality;
+    if(resolutionPopup.indexOfSelectedItem==1) exportPreset=AVAssetExportPreset1920x1080;
+    else if(resolutionPopup.indexOfSelectedItem==2) exportPreset=AVAssetExportPreset1280x720;
+    NSString *fileExtension=useMP4?@"mp4":@"mov";
+    AVFileType outputType=useMP4?AVFileTypeMPEG4:AVFileTypeQuickTimeMovie;
+
     NSSavePanel *panel=[NSSavePanel savePanel];
     panel.title=@"Export NOCTURNE Video";
-    panel.nameFieldStringValue=@"NOCTURNE-Export.mov";
-    panel.allowedFileTypes=@[@"mov"];
+    panel.nameFieldStringValue=[@"NOCTURNE-Export" stringByAppendingPathExtension:fileExtension];
+    panel.allowedFileTypes=@[fileExtension];
     panel.canCreateDirectories=YES;
     if([panel runModal]!=NSModalResponseOK || !panel.URL) return;
     NSURL *outputURL=panel.URL;
-    if(![[outputURL.pathExtension lowercaseString] isEqualToString:@"mov"]) outputURL=[outputURL URLByAppendingPathExtension:@"mov"];
+    if(![[outputURL.pathExtension lowercaseString] isEqualToString:fileExtension]) outputURL=[outputURL URLByAppendingPathExtension:fileExtension];
     if([[NSFileManager defaultManager] fileExistsAtPath:outputURL.path]) [[NSFileManager defaultManager] removeItemAtURL:outputURL error:nil];
 
     NSArray<NSURL *> *sources=[self.timelineItems copy];
@@ -2115,9 +2143,14 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
         AVMutableVideoComposition *vc=[AVMutableVideoComposition videoComposition];
         vc.renderSize=render; vc.frameDuration=CMTimeMake(d,n);
         if(videoTracks.count) vc.instructions=NFXBuildVideoInstructions(videoTracks,videoLaneIndices,videoStartSeconds,videoEndSeconds,videoTransforms,total);
-        AVAssetExportSession *exporter=[[AVAssetExportSession alloc] initWithAsset:composition presetName:AVAssetExportPresetHighestQuality];
+        AVAssetExportSession *exporter=[[AVAssetExportSession alloc] initWithAsset:composition presetName:exportPreset];
         if(!exporter) { self.projectStatus.stringValue=@"This timeline cannot be exported with the selected media."; NSBeep(); return; }
-        exporter.outputURL=outputURL; exporter.outputFileType=AVFileTypeQuickTimeMovie; exporter.shouldOptimizeForNetworkUse=YES;
+        if(![exporter.supportedFileTypes containsObject:outputType]) {
+            self.projectStatus.stringValue=[NSString stringWithFormat:@"%@ is not supported for this timeline and resolution.",useMP4?@"MPEG-4":@"QuickTime MOV"];
+            NSBeep();
+            return;
+        }
+        exporter.outputURL=outputURL; exporter.outputFileType=outputType; exporter.shouldOptimizeForNetworkUse=YES;
         if(hasVideo) exporter.videoComposition=vc;
         if(audioMixParameters.count) { AVMutableAudioMix *mix=[AVMutableAudioMix audioMix]; mix.inputParameters=audioMixParameters; exporter.audioMix=mix; }
         self.projectStatus.stringValue=@"Exporting movie…";
