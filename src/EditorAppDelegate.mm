@@ -2062,7 +2062,11 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     }
     dispatch_group_notify(group,dispatch_get_main_queue(),^{
         AVMutableComposition *composition=[AVMutableComposition composition];
-        AVMutableCompositionTrack *video=[composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+        NSMutableArray<AVMutableCompositionTrack *> *videoTracks=[NSMutableArray array];
+        NSMutableArray<NSNumber *> *videoLaneIndices=[NSMutableArray array];
+        NSMutableArray<NSNumber *> *videoStartSeconds=[NSMutableArray array];
+        NSMutableArray<NSNumber *> *videoEndSeconds=[NSMutableArray array];
+        NSMutableArray<NSValue *> *videoTransforms=[NSMutableArray array];
         NSMutableArray<AVAudioMixInputParameters *> *audioMixParameters=[NSMutableArray array];
         CGSize render=CGSizeMake(1920,1080); BOOL hasVideo=NO; NSError *insertError=nil;
         for(NSUInteger i=0;i<assets.count;i++) {
@@ -2101,6 +2105,7 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
             }
         }
         if(insertError) { self.projectStatus.stringValue=[NSString stringWithFormat:@"Export assembly failed: %@",insertError.localizedDescription]; NSBeep(); return; }
+        hasVideo=videoTracks.count>0;
         CMTime total=kCMTimeZero;
         for(NSUInteger i=0;i<starts.count;i++) { CMTime end=CMTimeMakeWithSeconds((starts[i].doubleValue+widths[i].doubleValue)/scale,600); if(CMTimeCompare(end,total)>0) total=end; }
         if(CMTimeCompare(total,kCMTimeZero)<=0) { self.projectStatus.stringValue=@"Nothing to export."; return; }
