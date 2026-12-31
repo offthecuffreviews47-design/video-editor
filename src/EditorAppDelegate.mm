@@ -2050,7 +2050,7 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
     [settingsView addSubview:resolutionPopup];
     settingsAlert.accessoryView=settingsView;
     if([settingsAlert runModal]!=NSAlertFirstButtonReturn) return;
-    BOOL useMP4=[formatPopup.indexOfSelectedItem==1];
+    BOOL useMP4=(formatPopup.indexOfSelectedItem==1);
     NSString *exportPreset=AVAssetExportPresetHighestQuality;
     if(resolutionPopup.indexOfSelectedItem==1) exportPreset=AVAssetExportPreset1920x1080;
     else if(resolutionPopup.indexOfSelectedItem==2) exportPreset=AVAssetExportPreset1280x720;
