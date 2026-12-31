@@ -2091,7 +2091,8 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
                 double start=CMTimeGetSeconds(at);
                 [videoStartSeconds addObject:@(start)];
                 [videoEndSeconds addObject:@(start+sourceDuration)];
-                [videoTransforms addObject:[NSValue valueWithCGAffineTransform:v.preferredTransform]];
+                CGAffineTransform sourceTransform=v.preferredTransform;
+                [videoTransforms addObject:[NSValue value:&sourceTransform withObjCType:@encode(CGAffineTransform)]];
             }
             BOOL audioDetached=NO;
             if(!NFXIsAudioTrack(route) && i<clipIdentifiers.count) for(NSUInteger j=0;j<linkedIdentifiers.count;j++) if(NFXIsAudioTrack(trackIndices[j].integerValue) && linkedIdentifiers[j].unsignedLongLongValue==clipIdentifiers[i].unsignedLongLongValue) { audioDetached=YES; break; }
