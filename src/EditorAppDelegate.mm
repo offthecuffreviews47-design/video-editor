@@ -90,7 +90,9 @@ static NSArray<AVMutableVideoCompositionInstruction *> *NFXBuildVideoInstruction
         for(NSNumber *item in active) {
             NSUInteger i=item.unsignedIntegerValue;
             AVMutableVideoCompositionLayerInstruction *layer=[AVMutableVideoCompositionLayerInstruction videoCompositionLayerInstructionWithAssetTrack:tracks[i]];
-            [layer setTransform:transforms[i].CGAffineTransformValue atTime:CMTimeMakeWithSeconds(start,600)];
+            CGAffineTransform sourceTransform=CGAffineTransformIdentity;
+            [transforms[i] getValue:&sourceTransform];
+            [layer setTransform:sourceTransform atTime:CMTimeMakeWithSeconds(start,600)];
             [layers addObject:layer];
         }
         AVMutableVideoCompositionInstruction *instruction=[AVMutableVideoCompositionInstruction videoCompositionInstruction];
@@ -1983,7 +1985,8 @@ static NSString *NFXTrackName(NSInteger trackIndex) {
                     double start=CMTimeGetSeconds(timelineStart);
                     [videoStartSeconds addObject:@(start)];
                     [videoEndSeconds addObject:@(start+dur)];
-                    [videoTransforms addObject:[NSValue valueWithCGAffineTransform:v.preferredTransform]];
+                    CGAffineTransform sourceTransform=v.preferredTransform;
+                    [videoTransforms addObject:[NSValue value:&sourceTransform withObjCType:@encode(CGAffineTransform)]];
                 } else if(error) NSLog(@"Video insert failed for %@: %@",sources[i],error);
             }
             BOOL audioDetached=NO;
